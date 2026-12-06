@@ -13,7 +13,10 @@ import "./k8.css";
    Videos: drop the files in /public/video and set the paths here.
    Empty = the photo is used instead, so the page never breaks.
 ------------------------------------------------------------------- */
-const HERO_VIDEO = ""; // e.g. "/video/hero.mp4"   (loops behind the hero, no sound)
+const HERO_VIDEO = "/video/hero.mp4"; // 1680x945 light-sweep loop (forward then back), no sound
+const HERO_VIDEO_SMALL = "/video/hero-720.mp4"; // the same loop for screens under 900 px
+const DEVICE_VIDEO = "/video/device.mp4"; // loops in the device section
+const JOIN_VIDEO = "/video/join.mp4"; // dark loop behind pre-booking
 const FILM_VIDEO = "/video/demo.mp4"; // the real demo, "See it in action", with sound
 const STORY_VIDEO = "/video/how-it-works.mp4"; // scrubbed by scroll in "How it works", no sound
 // Where each of the 4 steps sits in STORY_VIDEO, in seconds: press, think, work, happy.
@@ -76,6 +79,71 @@ function useReveal() {
     );
     document.querySelectorAll(".rv, .lines").forEach((el) => io.observe(el));
     return () => io.disconnect();
+  }, []);
+}
+
+/** Every video on the page:
+    - data-cx = where the cube is across the video (0..1); the crop keeps that point
+      in the middle of the box on any screen shape (phone, tablet, desktop);
+    - data-src = load only when the video comes near the screen (data-src-small on
+      screens under 900 px);
+    - looping videos pause when they leave the screen. */
+function useVideos() {
+  useEffect(() => {
+    const vids = Array.from(document.querySelectorAll<HTMLVideoElement>(".k8 video"));
+    const focus = (vv: HTMLVideoElement) => {
+      const cx = parseFloat(vv.dataset.cx ?? "");
+      if (Number.isNaN(cx)) return;
+      const w = vv.clientWidth;
+      const h = vv.clientHeight;
+      if (!w || !h) return;
+      const ratio = vv.videoWidth && vv.videoHeight ? vv.videoWidth / vv.videoHeight : 16 / 9;
+      // A video on black (data-fit="contain-wide") on a screen wider than the video:
+      // show the whole frame, no zoom, and slide it so the cube is in the middle.
+      if (vv.dataset.fit === "contain-wide" && w / h > ratio) {
+        const vw = h * ratio;
+        vv.style.objectFit = "contain";
+        vv.style.objectPosition = "50% 50%";
+        vv.style.transform = `translateX(${(-(cx - 0.5) * vw).toFixed(1)}px)`;
+        return;
+      }
+      vv.style.objectFit = "";
+      const shown = Math.max(w, h * ratio); // width of the video once it covers the box
+      // Width the video needs so the cube can sit in the middle with no empty edge.
+      const need = w / (2 * Math.max(0.05, Math.min(cx, 1 - cx)));
+      if (shown >= need || vv.dataset.pan === "crop") {
+        // Enough video to the sides: slide the crop (phones, tablets).
+        const pos = shown > w + 1 ? Math.min(1, Math.max(0, (cx * shown - w / 2) / (shown - w))) : 0.5;
+        vv.style.objectPosition = `${(pos * 100).toFixed(1)}% 50%`;
+        vv.style.transform = "";
+      } else {
+        // Wide screens: zoom in just enough, then shift the cube to the middle.
+        const k = need / shown;
+        vv.style.objectPosition = "50% 50%";
+        vv.style.transform = `translateX(${(-(cx - 0.5) * shown * k).toFixed(1)}px) scale(${k.toFixed(3)})`;
+      }
+    };
+    const all = () => vids.forEach(focus);
+    const small = window.innerWidth < 900;
+    const io = new IntersectionObserver((es) => es.forEach((e) => {
+      const vv = e.target as HTMLVideoElement;
+      if (e.isIntersecting) {
+        if (!vv.getAttribute("src")) {
+          const src = (small && vv.dataset.srcSmall) || vv.dataset.src;
+          if (src) vv.src = src;
+        }
+        if (vv.loop && vv.autoplay && vv.paused) vv.play().catch(() => {});
+      } else if (vv.loop && !vv.paused) vv.pause();
+    }), { rootMargin: "80% 0px" });
+    const onMeta = (e: Event) => focus(e.target as HTMLVideoElement);
+    vids.forEach((vv) => { io.observe(vv); vv.addEventListener("loadedmetadata", onMeta); });
+    all();
+    window.addEventListener("resize", all);
+    return () => {
+      io.disconnect();
+      vids.forEach((vv) => vv.removeEventListener("loadedmetadata", onMeta));
+      window.removeEventListener("resize", all);
+    };
   }, []);
 }
 
@@ -218,7 +286,10 @@ function Hero() {
       <div className="hero-stick">
         <div className="hero-media">
           {HERO_VIDEO ? (
-            <video src={HERO_VIDEO} poster="/photos/hero-front.png" autoPlay muted loop playsInline />
+            <video poster="/video/hero-poster.jpg" autoPlay muted loop playsInline preload="auto" data-cx="0.57" data-fit="contain-wide">
+              <source src={HERO_VIDEO_SMALL} media="(max-width: 900px)" type="video/mp4" />
+              <source src={HERO_VIDEO} type="video/mp4" />
+            </video>
           ) : (
             <Image quality={90} src="/photos/hero-front.png" alt="Knoc8, a small white cube with glowing teal pixel eyes" fill preload sizes="(max-aspect-ratio: 16/9) 180vw, 100vw" />
           )}
@@ -345,7 +416,7 @@ function Story() {
       {STORY_VIDEO && (
         <div className="story-video" aria-hidden="true">
           <video
-            ref={vid} src={STORY_VIDEO} poster="/video/how-it-works-poster.jpg" muted playsInline preload="auto"
+            ref={vid} data-src={STORY_VIDEO} data-cx="0.27" data-pan="crop" poster="/video/how-it-works-poster.jpg" muted playsInline preload="auto"
             onLoadedMetadata={(e) => { const v = e.currentTarget; v.play().then(() => v.pause()).catch(() => {}); }}
           />
           <div className="story-shade" />
@@ -429,13 +500,22 @@ function Player({ scroll, videoRef }: { scroll?: { a: number; ph: number; pick: 
     return () => clearTimeout(id);
   }, [tph, ta, auto, total, scroll]);
   const face: Face = ph === 0 ? "listen" : ph === total ? "happy" : "work";
+  const tabs = useRef<HTMLDivElement>(null);
+  // On a phone the tabs scroll sideways: keep the current one in view.
+  useEffect(() => {
+    const row = tabs.current;
+    const on = row?.children[a] as HTMLElement | undefined;
+    if (!row || !on || row.scrollWidth <= row.clientWidth) return;
+    const shift = on.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollTo({ left: row.scrollLeft + shift - (row.clientWidth - on.offsetWidth) / 2, behavior: "smooth" });
+  }, [a]);
   const pick = (i: number) => {
     if (scroll) scroll.pick(i);
     else { setAuto(false); setA(i); setPh(0); }
   };
   return (
     <div className={`player ${scroll ? "scrolly" : "rv"}`}>
-      <div className="ptabs" role="tablist">
+      <div className="ptabs" role="tablist" ref={tabs}>
         {SC.map((s, i) => (
           <button key={s.tab} role="tab" aria-selected={i === a} className={i === a ? "on" : ""} onClick={() => pick(i)}>
             <s.Ic size={16} />{s.tab}
@@ -452,7 +532,7 @@ function Player({ scroll, videoRef }: { scroll?: { a: number; ph: number; pick: 
         <div className={`pbody ${scroll ? "withvid" : ""}`}>
           {scroll ? (
             <div className="pvid">
-              <video ref={videoRef} src={DEMO_VIDEO} muted playsInline preload="auto"
+              <video ref={videoRef} data-src={DEMO_VIDEO} muted playsInline preload="auto"
                 onLoadedMetadata={(e) => { const vv = e.currentTarget; vv.play().then(() => vv.pause()).catch(() => {}); }} />
             </div>
           ) : (
@@ -638,7 +718,7 @@ function Film() {
         <p className="lead rv">Filmed on our desk. Hold the button, ask, and watch it open YouTube, search Google and ask an AI.</p>
       </div>
       <div className="film-frame">
-        <video ref={ref} src={FILM_VIDEO} poster="/video/demo-poster.jpg" playsInline controls={playing} preload="metadata" onEnded={() => setPlaying(false)} />
+        <video ref={ref} data-src={FILM_VIDEO} data-src-small="/video/demo-720.mp4" poster="/video/demo-poster.jpg" playsInline controls={playing} preload="metadata" onEnded={() => setPlaying(false)} />
         {!playing && (
           <button className="playbtn" aria-label="Play the film" onClick={() => { ref.current?.play(); setPlaying(true); }}>
             <Play size={26} fill="currentColor" />
@@ -729,7 +809,11 @@ function Device() {
     <section className="device" data-sv="enter-long">
       <div className="device-in wrap">
         <div className="device-img rv">
-          <Image quality={90} src="/photos/hero-angle.png" alt="Knoc8 seen from an angle" fill sizes="(max-width:900px) 160vw, 1400px" />
+          {DEVICE_VIDEO ? (
+            <video data-src={DEVICE_VIDEO} data-cx="0.53" poster="/video/device-poster.jpg" autoPlay muted loop playsInline preload="metadata" aria-label="Knoc8 glowing on a desk next to a keyboard" />
+          ) : (
+            <Image quality={90} src="/photos/hero-angle.png" alt="Knoc8 seen from an angle" fill sizes="(max-width:900px) 160vw, 1400px" />
+          )}
         </div>
         <div>
           <p className="eyebrow rv">The device</p>
@@ -837,6 +921,11 @@ function Waitlist() {
 function Join() {
   return (
     <section className="join" id="join" data-sv="enter">
+      {JOIN_VIDEO && (
+        <div className="join-bg" aria-hidden="true">
+          <video data-src={JOIN_VIDEO} poster="/video/join-poster.jpg" autoPlay muted loop playsInline preload="metadata" />
+        </div>
+      )}
       <div className="join-glow" aria-hidden="true" />
       <div className="join-face rv"><Oled face="idle" caption="hold to talk" track /></div>
       <p className="eyebrow rv">Pre-booking</p>
@@ -874,6 +963,7 @@ function StickyCTA() {
 export default function Page() {
   useScrollEngine();
   useReveal();
+  useVideos();
   return (
     <main className="k8">
       <Nav />

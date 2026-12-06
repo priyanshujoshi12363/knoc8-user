@@ -393,3 +393,107 @@
 .pvid{max-height:calc(100svh - 330px)}
 .pbody.withvid .psay{font-size:clamp(18px,2vw,24px)}
 .device .h2{font-size:clamp(40px,5vw,74px)}
+
+/* ================= responsive: tablets and phones ================= */
+.hero-bottom>*{min-width:0}
+.ptabs{scrollbar-width:none}
+.ptabs::-webkit-scrollbar{display:none}
+
+/* tablets */
+@media (max-width:1024px){
+  .story-stick{gap:40px}
+  .gal-track figure{width:clamp(280px,60vw,560px)}
+  .faq-in{gap:40px}
+}
+
+/* phones and small tablets */
+@media (max-width:860px){
+  .hero-bottom{grid-template-columns:minmax(0,1fr)}
+  .hero-side{max-width:520px}
+  .demo.pinned .ptabs{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;margin:0 calc(-1*clamp(20px,4vw,40px));padding:2px clamp(20px,4vw,40px) 4px}
+  .demo.pinned .ptabs button{flex:none}
+  .story-video video{object-position:28% 50%}
+}
+
+/* phones */
+@media (max-width:600px){
+  .k8{font-size:15px}
+  .nav{top:10px;padding:6px 6px 6px 16px}
+  .brand{font-size:19px}
+  .brand img{width:26px;height:26px}
+  .sticky{display:none}
+
+  /* hero: photo on top, words below it, no overlap */
+  .hero{height:150vh}
+  .hero-media{inset:0 0 34% 0}
+  .hero-media img,.hero-media video{object-position:50% 50%;-webkit-mask-image:linear-gradient(180deg,#000 72%,transparent);mask-image:linear-gradient(180deg,#000 72%,transparent)}
+  .hero-glow{background:linear-gradient(180deg,rgba(9,9,11,.4) 0%,transparent 18%,transparent 48%,var(--ink) 68%)}
+  .hero-top{top:76px}
+  .hero-bottom{padding:0 20px 34px;gap:16px}
+  .hero-h{font-size:clamp(48px,15vw,72px)}
+  .hero-side>p{font-size:15px}
+  .typer{margin-top:14px;font-size:13px}
+  .row{margin-top:16px}
+  .row .btn{flex:1}
+  .scrollhint{display:none}
+
+  .manifesto{padding:90px 20px}
+  .h2{font-size:clamp(36px,11vw,52px)}
+  .lead{font-size:16px}
+
+  /* how it works */
+  .story-item h3{font-size:30px}
+  .story-stack{min-height:210px}
+
+  /* watch it work: everything in one screen */
+  .demo-stick{padding:70px 0 16px}
+  .demo.pinned .eyebrow{margin-bottom:6px}
+  .demo.pinned .player{margin-top:10px}
+  .demo.pinned .pisland{display:none}
+  .demo.pinned .pwin{padding:10px;border-radius:20px}
+  .pbody.withvid{gap:12px;padding:0}
+  .pbody.withvid .psay{font-size:17px;margin-bottom:10px}
+  .pst{padding:9px 11px;font-size:13px;gap:9px}
+  .pst code{font-size:10.5px}
+  .pdone{margin-top:10px;padding:11px 13px;font-size:14px}
+  .demo:not(.pinned) .ptabs{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;margin:0 -20px 18px;padding:0 20px}
+  .demo:not(.pinned) .ptabs button{flex:none}
+
+  /* cards and lists */
+  .bento{grid-auto-rows:auto;margin-top:44px}
+  .card{padding:22px}
+  .card h3{margin-top:20px}
+  .island-frame{margin-top:40px}
+  .island-notes{margin-top:40px}
+  .gal-track figure{width:78vw}
+  .gal-track figure.lo{margin-top:24px}
+  .priv-list{margin-top:44px}
+  .prow{padding:26px 0}
+  .pn{font-size:34px}
+  .facegrid{margin-top:44px;gap:14px}
+  .facegrid figure:last-child{grid-column:1/-1;width:calc(50% - 7px);justify-self:center}
+  .specs div{font-size:14px}
+  .specs dd{max-width:62%}
+  .faq summary{padding:20px 0}
+  .faq details p{padding-right:0}
+  .join-face{width:min(240px,64vw);margin-bottom:36px}
+  .foot-links{gap:14px 20px}
+}
+/* the video's own width (1280px) must never stretch its column */
+.pbody.withvid{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)}
+.pvid,.pmain{min-width:0}
+@media (max-width:860px){.pbody.withvid{grid-template-columns:minmax(0,1fr)}}
+.demo-stick>.wrap{width:100%;min-width:0}
+
+
+
+/* background loops */
+.device-img video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:30% 50%;transform:scale(calc(1.06 - var(--p,1)*.06))}
+.join-bg{position:absolute;inset:0;z-index:-2;overflow:hidden}
+.join-bg video{width:100%;height:100%;object-fit:cover;opacity:.32;filter:saturate(.6)}
+.join-bg::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(9,9,11,.35),var(--ink) 75%),linear-gradient(180deg,var(--ink),transparent 25%,transparent 75%,var(--ink))}
+.hero-media video{object-position:50% 50%}
+
+.hero-media video{transform-origin:50% 50%}
+/* wide screens: the hero video's left and right edges melt into the black page */
+@media (min-aspect-ratio:16/9){.hero-media video{-webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}}
