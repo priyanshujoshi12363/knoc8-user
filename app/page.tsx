@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import Image from "next/image";
 import type { LucideIcon } from "lucide-react";
@@ -13,7 +13,8 @@ import "./k8.css";
    Videos: drop the files in /public/video and set the paths here.
    Empty = the photo is used instead, so the page never breaks.
 ------------------------------------------------------------------- */
-const HERO_VIDEO = "/video/hero.mp4"; // loops behind the hero, no sound (plays forward then back)
+const HERO_VIDEO = "/video/hero.mp4"; // 1680x945 light-sweep loop (forward then back), no sound
+const HERO_VIDEO_SMALL = "/video/hero-720.mp4"; // the same loop for screens under 900 px
 const DEVICE_VIDEO = "/video/device.mp4"; // loops in the device section
 const JOIN_VIDEO = "/video/join.mp4"; // dark loop behind pre-booking
 const FILM_VIDEO = "/video/demo.mp4"; // the real demo, "See it in action", with sound
@@ -68,9 +69,8 @@ function useScrollEngine() {
   }, []);
 }
 
-function useReveal(ready: boolean) {
+function useReveal() {
   useEffect(() => {
-    if (!ready) return;
     const io = new IntersectionObserver(
       (es) => es.forEach((e) => {
         if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
@@ -79,7 +79,7 @@ function useReveal(ready: boolean) {
     );
     document.querySelectorAll(".rv, .lines").forEach((el) => io.observe(el));
     return () => io.disconnect();
-  }, [ready]);
+  }, []);
 }
 
 /** Every video on the page:
@@ -145,63 +145,6 @@ function useVideos() {
       window.removeEventListener("resize", all);
     };
   }, []);
-}
-
-/* ---------------- intro: the cube wakes up, then the site starts ---------------- */
-
-const INTRO_VIDEO = "/video/intro.mp4";
-const INTRO_MS = 3000; // length of the intro video (it plays to its end)
-
-function Intro({ onDone }: { onDone: () => void }) {
-  const [out, setOut] = useState(false);
-  const done = useRef(false);
-  const leave = useRef(() => {});
-  const skip = useRef<boolean | null>(null);
-  const vid = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    const root = document.documentElement;
-    let t1 = 0;
-    let t2 = 0;
-    leave.current = () => {
-      if (done.current) return;
-      done.current = true;
-      setOut(true);
-      t2 = window.setTimeout(() => { root.style.overflow = ""; onDone(); }, 900);
-    };
-    // Seen it this visit, or the user asked for less motion: skip it.
-    // Decided once (React runs effects twice in development).
-    if (skip.current === null) {
-      skip.current = sessionStorage.getItem("k8-intro") === "1" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      sessionStorage.setItem("k8-intro", "1");
-    }
-    if (skip.current) {
-      done.current = true;
-      const f = requestAnimationFrame(() => setOut(true));
-      t2 = window.setTimeout(onDone, 300);
-      return () => { cancelAnimationFrame(f); clearTimeout(t2); };
-    }
-    root.style.overflow = "hidden";
-    window.scrollTo(0, 0);
-    // The intro ends when the video has played to its last frame.
-    const vv = vid.current;
-    const end = () => leave.current();
-    if (vv?.ended) end();
-    else vv?.addEventListener("ended", end, { once: true });
-    t1 = window.setTimeout(end, INTRO_MS + 3000); // the video never started or stalled
-    return () => { clearTimeout(t1); clearTimeout(t2); vv?.removeEventListener("ended", end); root.style.overflow = ""; };
-  }, [onDone]);
-  return (
-    <div className={`intro ${out ? "out" : ""}`} onClick={() => leave.current()} aria-hidden="true">
-      <video ref={vid} src={INTRO_VIDEO} poster="/video/intro-poster.jpg" muted playsInline autoPlay preload="auto" />
-      <div className="intro-shade" />
-      <div className="intro-brand">
-        <Image src="/brand/icon.svg" alt="" width={40} height={40} unoptimized />
-        <span>knoc8</span>
-      </div>
-      <div className="intro-bar"><i style={v({ "--d": `${INTRO_MS}ms` })} /></div>
-      <button className="intro-skip" onClick={(e) => { e.stopPropagation(); leave.current(); }}>Skip</button>
-    </div>
-  );
 }
 
 /** Headline whose words slide up out of a mask. `*word*` = serif italic accent. */
@@ -343,7 +286,10 @@ function Hero() {
       <div className="hero-stick">
         <div className="hero-media">
           {HERO_VIDEO ? (
-            <video src={HERO_VIDEO} poster="/video/hero-poster.jpg" autoPlay muted loop playsInline preload="auto" data-cx="0.57" data-fit="contain-wide" />
+            <video poster="/video/hero-poster.jpg" autoPlay muted loop playsInline preload="auto" data-cx="0.57" data-fit="contain-wide">
+              <source src={HERO_VIDEO_SMALL} media="(max-width: 900px)" type="video/mp4" />
+              <source src={HERO_VIDEO} type="video/mp4" />
+            </video>
           ) : (
             <Image quality={90} src="/photos/hero-front.png" alt="Knoc8, a small white cube with glowing teal pixel eyes" fill preload sizes="(max-aspect-ratio: 16/9) 180vw, 100vw" />
           )}
@@ -1015,14 +961,11 @@ function StickyCTA() {
 /* ---------------- page ---------------- */
 
 export default function Page() {
-  const [ready, setReady] = useState(false);
-  const start = useCallback(() => setReady(true), []);
   useScrollEngine();
-  useReveal(ready);
+  useReveal();
   useVideos();
   return (
-    <main className={`k8 ${ready ? "" : "booting"}`}>
-      {!ready && <Intro onDone={start} />}
+    <main className="k8">
       <Nav />
       <StickyCTA />
       <Hero />
