@@ -18,6 +18,9 @@ const FILM_VIDEO = "/video/demo.mp4"; // the real demo, "See it in action", with
 const STORY_VIDEO = "/video/how-it-works.mp4"; // scrubbed by scroll in "How it works", no sound
 // Where each of the 4 steps sits in STORY_VIDEO, in seconds: press, think, work, happy.
 const STORY_CUTS = [0, 3.6, 7.0, 9.0];
+const DEMO_VIDEO = "/video/watch-it-work.mp4"; // scrubbed by scroll in "Watch it work", no sound
+// Where each of the 5 commands (SC below) starts in DEMO_VIDEO, in seconds.
+const DEMO_CUTS = [0, 2.2, 3.9, 6.1, 7.9];
 
 type Face = "idle" | "listen" | "think" | "work" | "happy";
 const v = (o: Record<string, string | number>) => o as CSSProperties;
@@ -217,7 +220,7 @@ function Hero() {
           {HERO_VIDEO ? (
             <video src={HERO_VIDEO} poster="/photos/hero-front.png" autoPlay muted loop playsInline />
           ) : (
-            <Image quality={90} src="/photos/hero-front.png" alt="Knoc8, a small white cube with glowing teal pixel eyes" fill preload sizes="100vw" />
+            <Image quality={90} src="/photos/hero-front.png" alt="Knoc8, a small white cube with glowing teal pixel eyes" fill preload sizes="(max-aspect-ratio: 16/9) 180vw, 100vw" />
           )}
         </div>
         <div className="hero-glow" aria-hidden="true" />
@@ -265,6 +268,56 @@ function Manifesto() {
   );
 }
 
+/** Pinned section + video moved by scroll. `cuts` = start second of each equal part
+    of the scroll; onP gets the scroll progress 0..1 through the section. */
+function useScrub(section: React.RefObject<HTMLElement | null>, video: React.RefObject<HTMLVideoElement | null>, cuts: number[], onP: (p: number) => void) {
+  const cb = useRef(onP);
+  useEffect(() => { cb.current = onP; });
+  useEffect(() => {
+    let raf = 0;
+    let loop = 0;
+    let target = 0;
+    let cur = 0;
+    // Ease the video toward the scroll position so scrubbing feels smooth, not jumpy.
+    const ease = () => {
+      loop = 0;
+      const vv = video.current;
+      if (!vv || !vv.duration) return;
+      cur += (target - cur) * 0.14;
+      if (Math.abs(target - cur) < 0.0005) cur = target;
+      const end = vv.duration - 0.05;
+      const q = Math.min(cuts.length - 1, Math.floor(cur * cuts.length));
+      const from = cuts[q];
+      const to = q + 1 < cuts.length ? cuts[q + 1] : end;
+      const local = cur * cuts.length - q;
+      vv.currentTime = Math.min(end, from + (to - from) * local);
+      if (cur !== target) loop = requestAnimationFrame(ease);
+    };
+    const f = () => {
+      raf = 0;
+      const el = section.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const p = Math.min(0.999, Math.max(0, -r.top / Math.max(1, r.height - window.innerHeight)));
+      cb.current(p);
+      target = p;
+      if (!loop) loop = requestAnimationFrame(ease);
+    };
+    const on = () => { if (!raf) raf = requestAnimationFrame(f); };
+    f();
+    window.addEventListener("scroll", on, { passive: true });
+    window.addEventListener("resize", on);
+    return () => { cancelAnimationFrame(raf); cancelAnimationFrame(loop); window.removeEventListener("scroll", on); window.removeEventListener("resize", on); };
+  }, [section, video, cuts]);
+}
+
+/** Scroll the page so a pinned section shows part `i` of `n`. */
+function scrollToPart(el: HTMLElement | null, i: number, n: number) {
+  if (!el) return;
+  const top = el.getBoundingClientRect().top + window.scrollY;
+  window.scrollTo({ top: top + ((i + 0.05) / n) * (el.offsetHeight - window.innerHeight), behavior: "smooth" });
+}
+
 /* ---------------- pinned story ---------------- */
 
 const STORY: { face: Face; cap: string; n: string; t: string; p: string }[] = [
@@ -278,42 +331,7 @@ function Story() {
   const ref = useRef<HTMLElement>(null);
   const vid = useRef<HTMLVideoElement>(null);
   const [k, setK] = useState(0);
-  useEffect(() => {
-    let raf = 0;
-    let loop = 0;
-    let target = 0;
-    let cur = 0;
-    // Ease the video toward the scroll position so scrubbing feels smooth, not jumpy.
-    const ease = () => {
-      loop = 0;
-      const v = vid.current;
-      if (!v || !v.duration) return;
-      cur += (target - cur) * 0.14;
-      if (Math.abs(target - cur) < 0.0005) cur = target;
-      // Each quarter of the scroll plays its own part of the video (STORY_CUTS).
-      const end = v.duration - 0.05;
-      const q = Math.min(STORY_CUTS.length - 1, Math.floor(cur * STORY_CUTS.length));
-      const from = STORY_CUTS[q];
-      const to = q + 1 < STORY_CUTS.length ? STORY_CUTS[q + 1] : end;
-      const local = cur * STORY_CUTS.length - q;
-      v.currentTime = Math.min(end, from + (to - from) * local);
-      if (cur !== target) loop = requestAnimationFrame(ease);
-    };
-    const f = () => {
-      raf = 0;
-      const el = ref.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const p = Math.min(0.999, Math.max(0, -r.top / Math.max(1, r.height - window.innerHeight)));
-      setK(Math.floor(p * STORY.length));
-      target = p;
-      if (!loop) loop = requestAnimationFrame(ease);
-    };
-    const on = () => { if (!raf) raf = requestAnimationFrame(f); };
-    f();
-    window.addEventListener("scroll", on, { passive: true });
-    return () => { cancelAnimationFrame(raf); cancelAnimationFrame(loop); window.removeEventListener("scroll", on); };
-  }, []);
+  useScrub(ref, vid, STORY_CUTS, (p) => setK(Math.floor(p * STORY.length)));
   const s = STORY[k];
   const rail = (
     <div className="story-rail">
@@ -392,30 +410,36 @@ const SC: Scene[] = [
   { tab: "Safety", Ic: ShieldCheck, say: "Delete the old backup folder", steps: [["Files", "This deletes files. Asking you first"]], ask: "Say yes or no", done: "You said yes. It's in the Recycle Bin." },
 ];
 
-function Player() {
-  const [a, setA] = useState(0);
-  const [ph, setPh] = useState(0);
+function Player({ scroll, videoRef }: { scroll?: { a: number; ph: number; pick: (i: number) => void }; videoRef?: React.RefObject<HTMLVideoElement | null> }) {
+  const [ta, setA] = useState(0);
+  const [tph, setPh] = useState(0);
   const [auto, setAuto] = useState(true);
+  const a = scroll ? scroll.a : ta;
+  const ph = scroll ? scroll.ph : tph;
   const sc = SC[a];
   const total = sc.steps.length + 1;
   useEffect(() => {
-    const ms = ph === total ? 2600 : ph === 0 ? 1600 : 1050;
+    if (scroll) return;
+    const ms = tph === total ? 2600 : tph === 0 ? 1600 : 1050;
     const id = setTimeout(() => {
-      if (ph < total) setPh(ph + 1);
-      else if (auto) { setA((a + 1) % SC.length); setPh(0); }
+      if (tph < total) setPh(tph + 1);
+      else if (auto) { setA((ta + 1) % SC.length); setPh(0); }
       else setPh(0);
     }, ms);
     return () => clearTimeout(id);
-  }, [ph, a, auto, total]);
+  }, [tph, ta, auto, total, scroll]);
   const face: Face = ph === 0 ? "listen" : ph === total ? "happy" : "work";
+  const pick = (i: number) => {
+    if (scroll) scroll.pick(i);
+    else { setAuto(false); setA(i); setPh(0); }
+  };
   return (
-    <div className="player rv">
+    <div className={`player ${scroll ? "scrolly" : "rv"}`}>
       <div className="ptabs" role="tablist">
         {SC.map((s, i) => (
-          <button key={s.tab} role="tab" aria-selected={i === a} className={i === a ? "on" : ""}
-            onClick={() => { setAuto(false); setA(i); setPh(0); }}>
+          <button key={s.tab} role="tab" aria-selected={i === a} className={i === a ? "on" : ""} onClick={() => pick(i)}>
             <s.Ic size={16} />{s.tab}
-            <i style={v({ "--pp": i === a ? ph / total : 0 })} />
+            <i style={v({ "--pp": i === a ? ph / total : i < a && scroll ? 1 : 0 })} />
           </button>
         ))}
       </div>
@@ -425,8 +449,15 @@ function Player() {
           <span className="pstate">{ph === 0 ? "Listening" : ph === total ? "Done" : sc.steps[ph - 1]?.[1] ?? "Working"}</span>
           <span className="wave">{[0, 1, 2, 3, 4, 5, 6].map((n) => <i key={n} style={v({ "--i": n })} className={ph === 0 ? "" : "off"} />)}</span>
         </div>
-        <div className="pbody">
-          <div className="pface"><Oled face={face} size="sm" /></div>
+        <div className={`pbody ${scroll ? "withvid" : ""}`}>
+          {scroll ? (
+            <div className="pvid">
+              <video ref={videoRef} src={DEMO_VIDEO} muted playsInline preload="auto"
+                onLoadedMetadata={(e) => { const vv = e.currentTarget; vv.play().then(() => vv.pause()).catch(() => {}); }} />
+            </div>
+          ) : (
+            <div className="pface"><Oled face={face} size="sm" /></div>
+          )}
           <div className="pmain">
             <p className="psay" key={`s${a}`}>“{sc.say}”</p>
             <div className="psteps">
@@ -447,6 +478,43 @@ function Player() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** "Watch it work". With DEMO_VIDEO: pinned, scrolling plays the video and steps
+    through the 5 commands. Without: the commands play by themselves on a timer. */
+function Demo() {
+  const ref = useRef<HTMLElement>(null);
+  const vid = useRef<HTMLVideoElement>(null);
+  const [pos, setPos] = useState({ a: 0, ph: 0 });
+  useScrub(ref, vid, DEMO_CUTS, (p) => {
+    if (!DEMO_VIDEO) return;
+    const a = Math.min(SC.length - 1, Math.floor(p * SC.length));
+    const total = SC[a].steps.length + 1;
+    const local = p * SC.length - a;
+    const ph = Math.min(total, Math.floor(local * (total + 1)));
+    setPos((o) => (o.a === a && o.ph === ph ? o : { a, ph }));
+  });
+  const head = (
+    <>
+      <p className="eyebrow dark rv">Watch it work</p>
+      <Lines text={"You talk.\n*It handles the clicks.*"} className="h2" />
+      <p className="lead rv">{DEMO_VIDEO ? "Keep scrolling. Each command runs step by step, in the order Knoc8 runs it." : "Pick a command and watch each step, in the order Knoc8 runs it."}</p>
+    </>
+  );
+  if (!DEMO_VIDEO)
+    return (
+      <section className="demo"><div className="wrap">{head}<Player /></div></section>
+    );
+  return (
+    <section className="demo pinned" ref={ref} data-sv="pin">
+      <div className="demo-stick">
+        <div className="wrap">
+          {head}
+          <Player scroll={{ ...pos, pick: (i) => scrollToPart(ref.current, i, SC.length) }} videoRef={vid} />
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -661,7 +729,7 @@ function Device() {
     <section className="device" data-sv="enter-long">
       <div className="device-in wrap">
         <div className="device-img rv">
-          <Image quality={90} src="/photos/hero-angle.png" alt="Knoc8 seen from an angle" fill sizes="(max-width:900px) 100vw, 560px" />
+          <Image quality={90} src="/photos/hero-angle.png" alt="Knoc8 seen from an angle" fill sizes="(max-width:900px) 160vw, 1400px" />
         </div>
         <div>
           <p className="eyebrow rv">The device</p>
@@ -814,14 +882,7 @@ export default function Page() {
       <Manifesto />
       <Story />
       <SayMarquee />
-      <section className="demo">
-        <div className="wrap">
-          <p className="eyebrow dark rv">Watch it work</p>
-          <Lines text={"You talk.\n*It handles the clicks.*"} className="h2" />
-          <p className="lead rv">Pick a command and watch each step, in the order Knoc8 runs it.</p>
-          <Player />
-        </div>
-      </section>
+      <Demo />
       <Island />
       <Abilities />
       <Gallery />

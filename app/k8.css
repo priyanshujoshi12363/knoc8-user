@@ -243,7 +243,7 @@
 .device{padding:clamp(80px,12vh,140px) 0;background:linear-gradient(180deg,var(--ink),#0c0c0e)}
 .device-in{display:grid;grid-template-columns:1fr 1fr;gap:clamp(30px,6vw,90px);align-items:center}
 .device-img{position:relative;aspect-ratio:4/5;border-radius:28px;overflow:hidden;border:1px solid var(--line)}
-.device-img img{object-fit:cover;transform:scale(calc(1.15 - var(--p,1)*.1))}
+.device-img img{object-fit:cover;transform:scale(calc(1.06 - var(--p,1)*.06))}
 .specs{margin-top:40px;border-top:1px solid var(--line)}
 .specs div{display:flex;justify-content:space-between;gap:20px;padding:15px 0;border-bottom:1px solid var(--line);font-size:15px}
 .specs dt{color:var(--mut)}
@@ -367,3 +367,29 @@
 .demo .acc,.priv .acc{color:var(--por-ink)}
 .chips svg{color:var(--por-ink)}
 .prow{text-align:left}
+
+/* "Watch it work" with a scroll video: pinned, the video sits in the window */
+.demo.pinned{height:560vh;padding:0}
+.demo-stick{position:sticky;top:0;min-height:100svh;display:flex;align-items:center;padding:clamp(80px,11vh,110px) 0 30px}
+.demo.pinned .h2{font-size:clamp(34px,4.4vw,64px)}
+.demo.pinned .lead{margin-top:14px}
+.demo.pinned .player{margin-top:clamp(20px,3.5vh,40px)}
+.player.scrolly{max-width:1180px}
+.pbody.withvid{grid-template-columns:1.45fr 1fr;align-items:center;min-height:0}
+.pvid{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#000;border:1px solid var(--line2)}
+.pvid video{width:100%;height:100%;object-fit:cover}
+@media (max-width:860px){
+  .pbody.withvid{grid-template-columns:1fr}
+  .demo.pinned .h2,.demo.pinned .lead{display:none}
+  .demo.pinned .eyebrow{margin-bottom:10px}
+}
+.nav.solid{background:rgba(17,17,19,.88)}
+/* keep the pinned demo inside one screen, even on short laptops */
+.demo.pinned .lead{display:none}
+.demo.pinned .h2{font-size:clamp(30px,3.6vw,54px)}
+.demo-stick{padding-top:clamp(72px,9vh,96px)}
+.demo.pinned .pwin{padding:16px}
+.demo.pinned .pisland{margin-bottom:14px}
+.pvid{max-height:calc(100svh - 330px)}
+.pbody.withvid .psay{font-size:clamp(18px,2vw,24px)}
+.device .h2{font-size:clamp(40px,5vw,74px)}
