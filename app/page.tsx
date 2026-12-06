@@ -82,6 +82,50 @@ function useReveal(ready: boolean) {
   }, [ready]);
 }
 
+/** Every video on the page:
+    - data-cx = where the cube is across the video (0..1); the crop keeps that point
+      in the middle of the box on any screen shape (phone, tablet, desktop);
+    - data-src = load only when the video comes near the screen (data-src-small on
+      screens under 900 px);
+    - looping videos pause when they leave the screen. */
+function useVideos() {
+  useEffect(() => {
+    const vids = Array.from(document.querySelectorAll<HTMLVideoElement>(".k8 video"));
+    const focus = (vv: HTMLVideoElement) => {
+      const cx = parseFloat(vv.dataset.cx ?? "");
+      if (Number.isNaN(cx)) return;
+      const w = vv.clientWidth;
+      const h = vv.clientHeight;
+      if (!w || !h) return;
+      const ratio = vv.videoWidth && vv.videoHeight ? vv.videoWidth / vv.videoHeight : 16 / 9;
+      const shown = Math.max(w, h * ratio); // width of the video once it covers the box
+      const pos = shown > w + 1 ? Math.min(1, Math.max(0, (cx * shown - w / 2) / (shown - w))) : 0.5;
+      vv.style.objectPosition = `${(pos * 100).toFixed(1)}% 50%`;
+    };
+    const all = () => vids.forEach(focus);
+    const small = window.innerWidth < 900;
+    const io = new IntersectionObserver((es) => es.forEach((e) => {
+      const vv = e.target as HTMLVideoElement;
+      if (e.isIntersecting) {
+        if (!vv.getAttribute("src")) {
+          const src = (small && vv.dataset.srcSmall) || vv.dataset.src;
+          if (src) vv.src = src;
+        }
+        if (vv.loop && vv.autoplay && vv.paused) vv.play().catch(() => {});
+      } else if (vv.loop && !vv.paused) vv.pause();
+    }), { rootMargin: "80% 0px" });
+    const onMeta = (e: Event) => focus(e.target as HTMLVideoElement);
+    vids.forEach((vv) => { io.observe(vv); vv.addEventListener("loadedmetadata", onMeta); });
+    all();
+    window.addEventListener("resize", all);
+    return () => {
+      io.disconnect();
+      vids.forEach((vv) => vv.removeEventListener("loadedmetadata", onMeta));
+      window.removeEventListener("resize", all);
+    };
+  }, []);
+}
+
 /* ---------------- intro: the cube wakes up, then the site starts ---------------- */
 
 const INTRO_VIDEO = "/video/intro.mp4";
@@ -129,7 +173,7 @@ function Intro({ onDone }: { onDone: () => void }) {
   }, [onDone]);
   return (
     <div className={`intro ${out ? "out" : ""}`} onClick={() => leave.current()} aria-hidden="true">
-      <video ref={vid} src={INTRO_VIDEO} poster="/video/intro-poster.jpg" muted playsInline autoPlay preload="auto" />
+      <video ref={vid} src={INTRO_VIDEO} poster="/video/intro-poster.jpg" muted playsInline autoPlay preload="auto" data-cx="0.55" />
       <div className="intro-shade" />
       <div className="intro-brand">
         <Image src="/brand/icon.svg" alt="" width={40} height={40} unoptimized />
@@ -280,7 +324,7 @@ function Hero() {
       <div className="hero-stick">
         <div className="hero-media">
           {HERO_VIDEO ? (
-            <video src={HERO_VIDEO} poster="/video/hero-poster.jpg" autoPlay muted loop playsInline preload="auto" />
+            <video src={HERO_VIDEO} poster="/video/hero-poster.jpg" autoPlay muted loop playsInline preload="auto" data-cx="0.56" />
           ) : (
             <Image quality={90} src="/photos/hero-front.png" alt="Knoc8, a small white cube with glowing teal pixel eyes" fill preload sizes="(max-aspect-ratio: 16/9) 180vw, 100vw" />
           )}
@@ -407,7 +451,7 @@ function Story() {
       {STORY_VIDEO && (
         <div className="story-video" aria-hidden="true">
           <video
-            ref={vid} src={STORY_VIDEO} poster="/video/how-it-works-poster.jpg" muted playsInline preload="auto"
+            ref={vid} data-src={STORY_VIDEO} data-cx="0.27" poster="/video/how-it-works-poster.jpg" muted playsInline preload="auto"
             onLoadedMetadata={(e) => { const v = e.currentTarget; v.play().then(() => v.pause()).catch(() => {}); }}
           />
           <div className="story-shade" />
@@ -523,7 +567,7 @@ function Player({ scroll, videoRef }: { scroll?: { a: number; ph: number; pick: 
         <div className={`pbody ${scroll ? "withvid" : ""}`}>
           {scroll ? (
             <div className="pvid">
-              <video ref={videoRef} src={DEMO_VIDEO} muted playsInline preload="auto"
+              <video ref={videoRef} data-src={DEMO_VIDEO} muted playsInline preload="auto"
                 onLoadedMetadata={(e) => { const vv = e.currentTarget; vv.play().then(() => vv.pause()).catch(() => {}); }} />
             </div>
           ) : (
@@ -709,7 +753,7 @@ function Film() {
         <p className="lead rv">Filmed on our desk. Hold the button, ask, and watch it open YouTube, search Google and ask an AI.</p>
       </div>
       <div className="film-frame">
-        <video ref={ref} src={FILM_VIDEO} poster="/video/demo-poster.jpg" playsInline controls={playing} preload="metadata" onEnded={() => setPlaying(false)} />
+        <video ref={ref} data-src={FILM_VIDEO} data-src-small="/video/demo-720.mp4" poster="/video/demo-poster.jpg" playsInline controls={playing} preload="metadata" onEnded={() => setPlaying(false)} />
         {!playing && (
           <button className="playbtn" aria-label="Play the film" onClick={() => { ref.current?.play(); setPlaying(true); }}>
             <Play size={26} fill="currentColor" />
@@ -801,7 +845,7 @@ function Device() {
       <div className="device-in wrap">
         <div className="device-img rv">
           {DEVICE_VIDEO ? (
-            <video src={DEVICE_VIDEO} poster="/video/device-poster.jpg" autoPlay muted loop playsInline preload="metadata" aria-label="Knoc8 glowing on a desk next to a keyboard" />
+            <video data-src={DEVICE_VIDEO} data-cx="0.53" poster="/video/device-poster.jpg" autoPlay muted loop playsInline preload="metadata" aria-label="Knoc8 glowing on a desk next to a keyboard" />
           ) : (
             <Image quality={90} src="/photos/hero-angle.png" alt="Knoc8 seen from an angle" fill sizes="(max-width:900px) 160vw, 1400px" />
           )}
@@ -914,7 +958,7 @@ function Join() {
     <section className="join" id="join" data-sv="enter">
       {JOIN_VIDEO && (
         <div className="join-bg" aria-hidden="true">
-          <video src={JOIN_VIDEO} poster="/video/join-poster.jpg" autoPlay muted loop playsInline preload="metadata" />
+          <video data-src={JOIN_VIDEO} poster="/video/join-poster.jpg" autoPlay muted loop playsInline preload="metadata" />
         </div>
       )}
       <div className="join-glow" aria-hidden="true" />
@@ -956,6 +1000,7 @@ export default function Page() {
   const start = useCallback(() => setReady(true), []);
   useScrollEngine();
   useReveal(ready);
+  useVideos();
   return (
     <main className={`k8 ${ready ? "" : "booting"}`}>
       {!ready && <Intro onDone={start} />}
