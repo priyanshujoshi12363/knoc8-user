@@ -1,188 +1,731 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import Image from "next/image";
 import type { LucideIcon } from "lucide-react";
 import {
-  Globe, Play, Terminal, Folder, Volume2, Sun, AppWindow, Clipboard, Code, Bell, Mouse, Music, Mic,
-  Sparkles, Brain, Wrench, Lock, Hand, Link2, Shuffle, ShieldCheck, Cpu, Ear, Smile, CircleDot, Mail,
-  PartyPopper, Heart, Bot, Star, Loader2,
+  ArrowRight, ArrowUpRight, Check, Loader2, Mic, Lock, Cpu, ShieldCheck, AppWindow, Globe, Keyboard,
+  MessageCircle, Music, Settings2, Bell, ScanEye, Wand2, Bot, KeyRound, Plug, Package, Cable, Monitor, Play,
 } from "lucide-react";
+import "./k8.css";
 
-type RobotState = "idle" | "listening" | "thinking" | "working" | "speaking";
+/* ------------------------------------------------------------------
+   Videos: drop the files in /public/video and set the paths here.
+   Empty = the photo is used instead, so the page never breaks.
+------------------------------------------------------------------- */
+const HERO_VIDEO = ""; // e.g. "/video/hero.mp4"   (loops behind the hero, no sound)
+const FILM_VIDEO = ""; // e.g. "/video/film.mp4"   (the "See it in action" film, with sound)
+const STORY_VIDEO = ""; // e.g. "/video/how-it-works.mp4" (scrubbed by scroll in "How it works", no sound)
 
-const PHOTOS: [string, string, string][] = [
-  ["/photos/image.jpeg", "Knoc8 held in a hand", "Fits in your palm"],
-  ["/photos/image3.jpeg", "Knoc8 side view", "Say hi to the ears"],
-  ["/photos/image2.jpeg", "Knoc8 front view", "Look, it's smiling"],
-];
+type Face = "idle" | "listen" | "think" | "work" | "happy";
+const v = (o: Record<string, string | number>) => o as CSSProperties;
 
-const STEPS = ["run: mkdir backend", "run: npm init -y", "create_folder: routes"];
+/* ---------------- shared bits ---------------- */
 
-const LABEL: Record<RobotState, string> = {
-  idle: "hold to talk",
-  listening: "listening…",
-  thinking: "thinking…",
-  working: "",
-  speaking: "all done, sir!",
-};
-
-const BUBBLE: Record<RobotState, string> = {
-  idle: "Hi! Press my button!",
-  listening: "I'm all ears!",
-  thinking: "Hmm, let me think…",
-  working: "On it, boss!",
-  speaking: "Ta-da! Anything else?",
-};
-
-function Demo() {
-  const [state, setState] = useState<RobotState>("idle");
-  const [step, setStep] = useState(STEPS[0]);
-  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const robot = useRef<HTMLDivElement>(null);
-
-  const clear = () => {
-    timers.current.forEach(clearTimeout);
-    timers.current = [];
-  };
-  const later = (fn: () => void, ms: number) => {
-    timers.current.push(setTimeout(fn, ms));
-  };
-
+function useScrollEngine() {
   useEffect(() => {
-    const move = (e: PointerEvent) => {
-      const el = robot.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const dx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / 500));
-      const dy = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / 500));
-      el.style.setProperty("--ex", `${dx * 14}px`);
-      el.style.setProperty("--ey", `${dy * 8}px`);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const els = Array.from(document.querySelectorAll<HTMLElement>("[data-sv]"));
+    let raf = 0;
+    const clamp = (n: number) => Math.min(1, Math.max(0, n));
+    const run = () => {
+      raf = 0;
+      const vh = window.innerHeight;
+      for (const el of els) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < -vh || r.top > vh * 2) continue;
+        const mode = el.dataset.sv;
+        let p: number;
+        if (mode === "pin") p = clamp(-r.top / Math.max(1, r.height - vh));
+        else if (mode === "enter") p = clamp((vh - r.top) / (vh * 0.85));
+        else if (mode === "read") p = clamp((vh * 0.8 - r.top) / Math.max(1, r.height * 0.75));
+        else p = clamp((vh - r.top) / (vh + r.height));
+        if (reduce) p = mode === "pin" ? p : 1;
+        el.style.setProperty("--p", p.toFixed(4));
+        const track = el.querySelector<HTMLElement>("[data-track]");
+        if (track) {
+          const shift = Math.max(0, track.scrollWidth - window.innerWidth);
+          track.style.transform = `translate3d(${-p * shift}px,0,0)`;
+        }
+      }
     };
-    window.addEventListener("pointermove", move);
+    const on = () => { if (!raf) raf = requestAnimationFrame(run); };
+    run();
+    window.addEventListener("scroll", on, { passive: true });
+    window.addEventListener("resize", on);
     return () => {
-      window.removeEventListener("pointermove", move);
-      clear();
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", on);
+      window.removeEventListener("resize", on);
     };
   }, []);
+}
 
-  const down = (e: React.SyntheticEvent) => {
-    e.preventDefault();
-    clear();
-    setState("listening");
-  };
-  const up = () => {
-    if (state !== "listening") return;
-    setState("thinking");
-    later(() => { setState("working"); setStep(STEPS[0]); }, 1200);
-    later(() => setStep(STEPS[1]), 2500);
-    later(() => setStep(STEPS[2]), 3800);
-    later(() => setState("speaking"), 5000);
-    later(() => setState("idle"), 7500);
-  };
+function useReveal() {
+  useEffect(() => {
+    const io = new IntersectionObserver(
+      (es) => es.forEach((e) => {
+        if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
+      }),
+      { threshold: 0.15, rootMargin: "0px 0px -6% 0px" },
+    );
+    document.querySelectorAll(".rv, .lines").forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+}
 
+/** Headline whose words slide up out of a mask. `*word*` = serif italic accent. */
+function Lines({ text, as: Tag = "h2", className = "", delay = 0 }: { text: string; as?: "h1" | "h2" | "h3"; className?: string; delay?: number }) {
+  let i = 0;
   return (
-    <div className="stage">
-      <p className="bubble" key={state}>{BUBBLE[state]}</p>
-      <div className={`robot s-${state}`} ref={robot}>
-        <span className="ear l"><u /></span><span className="ear r"><u /></span>
-        <span className="mic" />
-        <div className="head">
-          <div className="screen" aria-live="polite">
-            <div className="eyes"><i /><i /></div>
-            <p className="caption">{state === "working" ? step : LABEL[state]}</p>
-            {state === "working" && <b className="bar" />}
-          </div>
-          <span className="blush l" /><span className="blush r" />
-        </div>
-        <span className="foot l" /><span className="foot r" />
-        {state === "speaking" && (
-          <span className="notes">
-            <i><Music size={26} /></i><i><Music size={20} /></i><i><Music size={24} /></i>
-          </span>
-        )}
+    <Tag className={`lines ${className}`} aria-label={text.replace(/\*/g, "")}>
+      {text.split("\n").map((line, li) => (
+        <span className="ln" key={li} aria-hidden="true">
+          {line.split(" ").map((w, wi) => {
+            const accent = w.startsWith("*");
+            const word = w.replace(/\*/g, "");
+            const d = delay + i++ * 55;
+            return (
+              <span className="wm" key={wi}>
+                <span className={`w ${accent ? "acc" : ""}`} style={{ transitionDelay: `${d}ms` }}>{word}</span>
+              </span>
+            );
+          })}
+        </span>
+      ))}
+    </Tag>
+  );
+}
+
+function Magnetic({ children, className = "", href }: { children: ReactNode; className?: string; href: string }) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  const move = (e: React.PointerEvent) => {
+    const el = ref.current;
+    if (!el || e.pointerType !== "mouse") return;
+    const r = el.getBoundingClientRect();
+    el.style.transform = `translate(${(e.clientX - r.left - r.width / 2) * 0.22}px,${(e.clientY - r.top - r.height / 2) * 0.32}px)`;
+  };
+  const leave = () => { if (ref.current) ref.current.style.transform = ""; };
+  return (
+    <a ref={ref} href={href} className={`mag ${className}`} onPointerMove={move} onPointerLeave={leave}>
+      {children}
+    </a>
+  );
+}
+
+/** The OLED face, drawn in CSS so it can change mood. */
+function Oled({ face, caption, track = false, size = "lg" }: { face: Face; caption?: string; track?: boolean; size?: "lg" | "sm" }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!track) return;
+    const move = (e: PointerEvent) => {
+      const el = ref.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const dx = Math.max(-1, Math.min(1, (e.clientX - (r.left + r.width / 2)) / 600));
+      const dy = Math.max(-1, Math.min(1, (e.clientY - (r.top + r.height / 2)) / 600));
+      el.style.setProperty("--ex", `${dx * 7}%`);
+      el.style.setProperty("--ey", `${dy * 9}%`);
+    };
+    window.addEventListener("pointermove", move);
+    return () => window.removeEventListener("pointermove", move);
+  }, [track]);
+  return (
+    <div className={`bezel ${size}`} ref={ref}>
+      <div className={`oled f-${face}`}>
+        <div className="eyes"><i /><i /></div>
+        {face === "work" && <b className="obar" />}
+        {caption !== undefined && <p className="ocap">{caption}</p>}
       </div>
-      <button
-        className={`hold ${state === "listening" ? "on" : ""}`}
-        onPointerDown={down} onPointerUp={up} onPointerLeave={up}
-        onKeyDown={(e: React.KeyboardEvent) => (e.key === " " || e.key === "Enter") && !e.repeat && down(e)}
-        onKeyUp={(e: React.KeyboardEvent) => (e.key === " " || e.key === "Enter") && up()}
-      >
-        {state === "idle" ? "Press and hold me" : state === "listening" ? "Now let go!" : "Working on it…"}
-      </button>
-      <p className="tiny">Try it. This is how the real device feels.</p>
     </div>
   );
 }
 
-type Chip = [LucideIcon, string];
-const CHIPS: Chip[] = [
-  [Globe, "Chrome"], [Play, "YouTube"], [Terminal, "Terminal"], [Folder, "Files"], [Volume2, "Volume"],
-  [Sun, "Brightness"], [AppWindow, "Windows"], [Clipboard, "Clipboard"], [Code, "Claude Code"], [Bell, "Notifications"],
-  [Mouse, "Mouse"], [Music, "Spotify"],
-];
-const HOW: [LucideIcon, string, string][] = [
-  [Mic, "Hold the button", "Press it, speak, let go. It only hears you while your finger is down."],
-  [Sparkles, "It cleans and listens", "Your voice is tidied up and turned into text right on your PC."],
-  [Brain, "It makes a plan", "A smart model works out the steps, in order, in plain language."],
-  [Wrench, "It does the work", "Chrome, files, terminal, volume, even building an app. Risky things ask first."],
-  [Volume2, "It tells you how it went", "Its face shows each step live, then it speaks the answer through your speakers."],
+/* ---------------- nav + hero ---------------- */
+
+function Nav() {
+  const [solid, setSolid] = useState(false);
+  useEffect(() => {
+    const f = () => setSolid(window.scrollY > 40);
+    f();
+    window.addEventListener("scroll", f, { passive: true });
+    return () => window.removeEventListener("scroll", f);
+  }, []);
+  return (
+    <nav className={`nav ${solid ? "solid" : ""}`}>
+      <a href="#top" className="brand" aria-label="Knoc8 home">
+        <Image src="/brand/icon.svg" alt="" width={30} height={30} unoptimized />knoc8
+      </a>
+      <div className="links">
+        <a href="#story">How it works</a>
+        <a href="#abilities">Abilities</a>
+        <a href="#privacy">Privacy</a>
+        <a href="#faq">FAQ</a>
+      </div>
+      <a href="#join" className="btn sm light">Pre-book</a>
+    </nav>
+  );
+}
+
+const CMDS = [
+  "youtube pe lofi chalao",
+  "Open my project in VS Code",
+  "whatsapp pe mummy ko bolo 10 min mein aa raha hoon",
+  "Set volume to 40",
+  "magic write a leave email to my manager",
+  "notepad mein likho hello world",
 ];
 
-const CAN: [string, string][] = [
-  ["“Open Chrome and play CO2 on YouTube.”", "Opens your profile, finds the video, plays it."],
-  ["“Build me a React todo app with dark mode.”", "Hands the job to Claude Code in its own window."],
-  ["“Set volume to 40 and brightness to 70.”", "Two settings, one sentence."],
-  ["“Delete the old backup folder.”", "Asks Yes or No before touching anything."],
+function Typer() {
+  const [i, setI] = useState(0);
+  const [t, setT] = useState("");
+  const [del, setDel] = useState(false);
+  useEffect(() => {
+    const full = CMDS[i];
+    let ms = del ? 18 : 48;
+    if (!del && t === full) ms = 1800;
+    const id = setTimeout(() => {
+      if (!del && t === full) { setDel(true); return; }
+      if (del && t === "") { setDel(false); setI((i + 1) % CMDS.length); return; }
+      setT(del ? full.slice(0, t.length - 1) : full.slice(0, t.length + 1));
+    }, ms);
+    return () => clearTimeout(id);
+  }, [t, del, i]);
+  return (
+    <div className="typer" aria-label="Example voice commands">
+      <span className="rec"><Mic size={14} /></span>
+      <span className="tt">{t}<i className="caret" /></span>
+    </div>
+  );
+}
+
+function Hero() {
+  const ref = useRef<HTMLElement>(null);
+  const move = (e: React.PointerEvent) => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--mx", `${((e.clientX - r.left) / r.width) * 100}%`);
+    el.style.setProperty("--my", `${((e.clientY - r.top) / r.height) * 100}%`);
+  };
+  return (
+    <header className="hero" id="top" ref={ref} data-sv="pin" onPointerMove={move}>
+      <div className="hero-stick">
+        <div className="hero-media">
+          {HERO_VIDEO ? (
+            <video src={HERO_VIDEO} poster="/photos/hero-front.png" autoPlay muted loop playsInline />
+          ) : (
+            <Image src="/photos/hero-front.png" alt="Knoc8, a small white cube with glowing teal pixel eyes" fill preload sizes="100vw" />
+          )}
+        </div>
+        <div className="hero-glow" aria-hidden="true" />
+        <div className="hero-grain" aria-hidden="true" />
+
+        <div className="hero-top">
+          <p className="pill"><i /> Pre-booking open · Made in India</p>
+        </div>
+
+        <div className="hero-bottom">
+          <div>
+            <Lines as="h1" className="hero-h" text={"Hold. Speak.\n*It's done.*"} delay={250} />
+          </div>
+          <div className="hero-side rv" style={{ transitionDelay: "700ms" }}>
+            <p>A tiny desk companion that runs your Windows PC by voice. Private, fully local, and a little bit alive.</p>
+            <Typer />
+            <div className="row">
+              <Magnetic href="#join" className="btn glow">Pre-book Knoc8 <ArrowRight size={16} /></Magnetic>
+              <a href="#story" className="btn ghost">See how</a>
+            </div>
+          </div>
+        </div>
+        <div className="scrollhint" aria-hidden="true"><span /></div>
+      </div>
+    </header>
+  );
+}
+
+/* ---------------- manifesto (words light up while scrolling) ---------------- */
+
+const MANIFESTO =
+  "Most AI lives in a chat box. Knoc8 lives on your desk. Hold its button, say what you need in English, Hindi or Hinglish, and it opens, types, searches and clicks for you. Then it tells you how it went.";
+
+function Manifesto() {
+  const words = MANIFESTO.split(" ");
+  return (
+    <section className="manifesto" data-sv="read">
+      <p className="eyebrow rv">Meet Knoc8</p>
+      <p className="mtext" style={v({ "--n": words.length })}>
+        {words.map((w, i) => (
+          <span key={i} style={v({ "--i": i })}>{w} </span>
+        ))}
+      </p>
+    </section>
+  );
+}
+
+/* ---------------- pinned story ---------------- */
+
+const STORY: { face: Face; cap: string; n: string; t: string; p: string }[] = [
+  { face: "listen", cap: "listening…", n: "01", t: "Hold the button.", p: "Press and speak. The mic listens only while your finger is down. Let go and it stops." },
+  { face: "think", cap: "thinking…", n: "02", t: "It thinks on your PC.", p: "A trained brain runs on your own computer. It reads the window in front of you, so it knows what “this” means." },
+  { face: "work", cap: "opening chrome", n: "03", t: "It does the work.", p: "Opens apps, types in any box, searches, plays, messages. Every step is checked before the next." },
+  { face: "happy", cap: "done!", n: "04", t: "It tells you.", p: "A short spoken answer, a happy face, and the island on your screen shows what happened." },
 ];
 
-const FACES: [string, string, RobotState][] = [
-  ["Waiting", "Round eyes that blink and glance around.", "idle"],
-  ["Listening", "Big wide eyes. It's all ears.", "listening"],
-  ["Thinking", "Squinty eyes darting side to side.", "thinking"],
-  ["Working", "Focused eyes with a live step ticker.", "working"],
-  ["Happy", "Smiling bouncy eyes when it's done.", "speaking"],
+function Story() {
+  const ref = useRef<HTMLElement>(null);
+  const vid = useRef<HTMLVideoElement>(null);
+  const [k, setK] = useState(0);
+  useEffect(() => {
+    let raf = 0;
+    let loop = 0;
+    let target = 0;
+    let cur = 0;
+    // Ease the video toward the scroll position so scrubbing feels smooth, not jumpy.
+    const ease = () => {
+      loop = 0;
+      const v = vid.current;
+      if (!v || !v.duration) return;
+      cur += (target - cur) * 0.14;
+      if (Math.abs(target - cur) < 0.0005) cur = target;
+      v.currentTime = cur * (v.duration - 0.05);
+      if (cur !== target) loop = requestAnimationFrame(ease);
+    };
+    const f = () => {
+      raf = 0;
+      const el = ref.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const p = Math.min(0.999, Math.max(0, -r.top / Math.max(1, r.height - window.innerHeight)));
+      setK(Math.floor(p * STORY.length));
+      target = p;
+      if (!loop) loop = requestAnimationFrame(ease);
+    };
+    const on = () => { if (!raf) raf = requestAnimationFrame(f); };
+    f();
+    window.addEventListener("scroll", on, { passive: true });
+    return () => { cancelAnimationFrame(raf); cancelAnimationFrame(loop); window.removeEventListener("scroll", on); };
+  }, []);
+  const s = STORY[k];
+  const rail = (
+    <div className="story-rail">
+      {STORY.map((x, i) => (
+        <span key={x.n} className={i <= k ? "on" : ""} />
+      ))}
+    </div>
+  );
+  return (
+    <section className={`story ${STORY_VIDEO ? "has-video" : ""}`} id="story" ref={ref} data-sv="pin">
+      {STORY_VIDEO && (
+        <div className="story-video" aria-hidden="true">
+          <video
+            ref={vid} src={STORY_VIDEO} poster="/photos/hand-press.png" muted playsInline preload="auto"
+            onLoadedMetadata={(e) => { const v = e.currentTarget; v.play().then(() => v.pause()).catch(() => {}); }}
+          />
+          <div className="story-shade" />
+        </div>
+      )}
+      <div className="story-stick">
+        {STORY_VIDEO ? (
+          <div className="story-face vid">
+            <p className="story-cap"><span className="dot" />{s.cap}</p>
+            {rail}
+          </div>
+        ) : (
+          <div className="story-face">
+            <div className="halo" />
+            <Oled face={s.face} caption={s.cap} track />
+            {rail}
+          </div>
+        )}
+        <div className="story-text">
+          <p className="eyebrow">How it works</p>
+          <div className="story-stack">
+            {STORY.map((x, i) => (
+              <div key={x.n} className={`story-item ${i === k ? "on" : i < k ? "past" : ""}`} aria-hidden={i !== k}>
+                <span className="num">{x.n}</span>
+                <h3>{x.t}</h3>
+                <p>{x.p}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- command marquee ---------------- */
+
+const SAYS = [
+  "chrome kholo", "play lofi on spotify", "isko maximize karo", "type in chatgpt explain recursion",
+  "screenshot lo", "remind me at 6 to call papa", "close this tab", "what's on my screen",
+  "downloads folder kholo", "brightness 70 karo",
 ];
 
-const WHY: [LucideIcon, string, string, string][] = [
-  [Lock, "Private", "No always-on mic. Audio moves only while you hold the button.", "mint"],
-  [Hand, "Interruptible", "Press while it talks and it stops, ready for your next command.", "pink"],
-  [Brain, "Remembers", "Facts you tell it and every task it does, even after a restart.", "sky"],
-  [Link2, "Chains tasks", "Up to 20 steps in one go, with timed waits between them.", "sun"],
-  [Shuffle, "Your choice of brain", "Ollama Cloud, Claude or OpenAI. Switch with one setting.", "mint"],
-  [ShieldCheck, "Safe", "Deleting, shutdown and risky commands need your confirmation.", "pink"],
+function SayMarquee() {
+  const row = [...SAYS, ...SAYS];
+  return (
+    <div className="say" aria-hidden="true">
+      <div className="say-row">{row.map((s, i) => <span key={i}>“{s}”<em>✦</em></span>)}</div>
+      <div className="say-row rev">{[...row].reverse().map((s, i) => <span key={i}>“{s}”<em>✦</em></span>)}</div>
+    </div>
+  );
+}
+
+/* ---------------- live action player ---------------- */
+
+type Scene = { tab: string; Ic: LucideIcon; say: string; steps: [string, string][]; ask?: string; done: string };
+const SC: Scene[] = [
+  { tab: "Music", Ic: Music, say: "youtube pe lofi chalao", steps: [["Chrome", "Opening YouTube in your profile"], ["YouTube", "Finding “lofi”"], ["YouTube", "Playing"]], done: "Lofi chal raha hai." },
+  { tab: "Message", Ic: MessageCircle, say: "WhatsApp pe Mummy ko bolo main 10 min mein aa raha hoon", steps: [["WhatsApp", "Opening WhatsApp"], ["WhatsApp", "Finding the chat “Mummy”"], ["WhatsApp", "Typing and sending"]], done: "Mummy ko bhej diya." },
+  { tab: "Magic writing", Ic: Wand2, say: "magic write a leave email for Friday", steps: [["Brain", "Writing it in your words"], ["Keyboard", "Typing where your cursor is"]], done: "Written. Have a look." },
+  { tab: "Screen", Ic: ScanEye, say: "notepad mein likho meeting at 5", steps: [["Screen", "Finding Notepad's text box"], ["Keyboard", "Typing “meeting at 5”"]], done: "Likh diya." },
+  { tab: "Safety", Ic: ShieldCheck, say: "Delete the old backup folder", steps: [["Files", "This deletes files. Asking you first"]], ask: "Say yes or no", done: "You said yes. It's in the Recycle Bin." },
 ];
 
-const PARTS: [LucideIcon, string, string][] = [
-  [Cpu, "ESP32-C3", "The little brain of the cube"],
-  [Ear, "INMP441", "Its tiny ear (the microphone)"],
-  [Smile, "OLED screen", "Where the face lives"],
-  [CircleDot, "Push button", "Hold it to talk"],
+function Player() {
+  const [a, setA] = useState(0);
+  const [ph, setPh] = useState(0);
+  const [auto, setAuto] = useState(true);
+  const sc = SC[a];
+  const total = sc.steps.length + 1;
+  useEffect(() => {
+    const ms = ph === total ? 2600 : ph === 0 ? 1600 : 1050;
+    const id = setTimeout(() => {
+      if (ph < total) setPh(ph + 1);
+      else if (auto) { setA((a + 1) % SC.length); setPh(0); }
+      else setPh(0);
+    }, ms);
+    return () => clearTimeout(id);
+  }, [ph, a, auto, total]);
+  const face: Face = ph === 0 ? "listen" : ph === total ? "happy" : "work";
+  return (
+    <div className="player rv">
+      <div className="ptabs" role="tablist">
+        {SC.map((s, i) => (
+          <button key={s.tab} role="tab" aria-selected={i === a} className={i === a ? "on" : ""}
+            onClick={() => { setAuto(false); setA(i); setPh(0); }}>
+            <s.Ic size={16} />{s.tab}
+            <i style={v({ "--pp": i === a ? ph / total : 0 })} />
+          </button>
+        ))}
+      </div>
+      <div className="pwin" aria-live="polite">
+        <div className="pisland">
+          <span className={`orb ${face}`} />
+          <span className="pstate">{ph === 0 ? "Listening" : ph === total ? "Done" : sc.steps[ph - 1]?.[1] ?? "Working"}</span>
+          <span className="wave">{[0, 1, 2, 3, 4, 5, 6].map((n) => <i key={n} style={v({ "--i": n })} className={ph === 0 ? "" : "off"} />)}</span>
+        </div>
+        <div className="pbody">
+          <div className="pface"><Oled face={face} size="sm" /></div>
+          <div className="pmain">
+            <p className="psay" key={`s${a}`}>“{sc.say}”</p>
+            <div className="psteps">
+              {sc.steps.map(([app, text], i) => {
+                if (ph < i + 1) return null;
+                const done = ph > i + 1;
+                return (
+                  <div key={`${a}-${i}`} className={`pst ${done ? "done" : ""}`}>
+                    <span className="ic">{done ? <Check size={12} strokeWidth={3} /> : <Loader2 size={12} className="spin" />}</span>
+                    <code>{app}</code><span>{text}</span>
+                    {sc.ask && !done && <em className="ask"><Mic size={12} /> {sc.ask}</em>}
+                  </div>
+                );
+              })}
+            </div>
+            {ph === total && <p className="pdone" key={`d${a}`}><span className="spk" />{sc.done}</p>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- island showcase ---------------- */
+
+function Island() {
+  return (
+    <section className="island" data-sv="enter">
+      <div className="wrap">
+        <p className="eyebrow rv">On your screen</p>
+        <Lines text={"Meet the *island.*"} className="h2" />
+        <p className="lead rv">A small pill at the top of your screen. It listens with you, shows each step as it happens, and opens into cards for music, chats, Chrome and your day.</p>
+      </div>
+      <div className="island-frame">
+        <div className="shot">
+          <Image src="/photos/desktop-ui.jpeg" alt="The Knoc8 island at the top of a Windows desktop, showing Listening and home cards" fill sizes="(max-width:1100px) 100vw, 1100px" />
+        </div>
+      </div>
+      <div className="island-notes wrap">
+        {[
+          ["Live steps", "“Typing in WhatsApp”, “Opening Chrome”. Plain words, never code."],
+          ["Quick buttons", "Screenshot, mute and lock in one tap."],
+          ["Your apps", "WhatsApp, Spotify or YouTube, app or website. You choose once."],
+        ].map(([t, p], i) => (
+          <div key={t} className="rv" style={{ transitionDelay: `${i * 90}ms` }}>
+            <h4>{t}</h4><p>{p}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- abilities bento ---------------- */
+
+const ABIL: { Ic: LucideIcon; t: string; p: string; say: string; cls?: string }[] = [
+  { Ic: AppWindow, t: "Apps and windows", p: "Open, close, switch, minimise. It knows every app on your PC by name.", say: "whatsapp ko maximize karo", cls: "wide" },
+  { Ic: Globe, t: "Your real browser", p: "Chrome, Edge or Brave with your own logins and profile.", say: "close the youtube tab" },
+  { Ic: Keyboard, t: "Types anywhere", p: "Any box, any app, any script. Hindi, emoji, ₹.", say: "type in notepad नमस्ते" },
+  { Ic: Bot, t: "Talks to other AIs", p: "Sends your question to ChatGPT, Claude, Gemini or Perplexity.", say: "chatgpt ko pucho best laptop under 60k", cls: "tall" },
+  { Ic: MessageCircle, t: "Messages people", p: "WhatsApp, Telegram, Instagram, Discord. Finds the exact contact.", say: "message Rahul I'm on my way" },
+  { Ic: Wand2, t: "Magic writing", p: "Say “magic” and it writes the email, reply or post for you.", say: "magic reply politely, I can't come", cls: "wide" },
+  { Ic: Music, t: "Music", p: "YouTube, YouTube Music or Spotify. Pause and skip from anywhere.", say: "play arijit on spotify" },
+  { Ic: ScanEye, t: "Sees your screen", p: "Reads the window in front first. Uses vision only when it has to.", say: "what's on my screen" },
+  { Ic: Settings2, t: "Windows settings", p: "Dark mode, Bluetooth, Wi-Fi, volume, brightness.", say: "dark mode on karo" },
+  { Ic: Bell, t: "Reminders", p: "Timers and reminders that ring even when it's busy.", say: "remind me at 6 to call papa" },
 ];
+
+function Abilities() {
+  const ref = useRef<HTMLDivElement>(null);
+  const move = (e: React.PointerEvent) => {
+    ref.current?.querySelectorAll<HTMLElement>(".card").forEach((c) => {
+      const r = c.getBoundingClientRect();
+      c.style.setProperty("--x", `${e.clientX - r.left}px`);
+      c.style.setProperty("--y", `${e.clientY - r.top}px`);
+    });
+  };
+  return (
+    <section className="abil" id="abilities">
+      <div className="wrap">
+        <p className="eyebrow rv">Abilities</p>
+        <Lines text={"Your whole PC.\n*One sentence away.*"} className="h2" />
+        <div className="bento" ref={ref} onPointerMove={move}>
+          {ABIL.map(({ Ic, t, p, say, cls }, i) => (
+            <article key={t} className={`card rv ${cls ?? ""}`} style={{ transitionDelay: `${(i % 4) * 70}ms` }}>
+              <span className="ci"><Ic size={20} strokeWidth={1.8} /></span>
+              <h3>{t}</h3>
+              <p>{p}</p>
+              <q>“{say}”</q>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- horizontal gallery ---------------- */
+
+const GAL: [string, string, string][] = [
+  ["/photos/hand-press.png", "One button.", "That's the whole interface."],
+  ["/photos/macro-eyes.png", "Pixel eyes.", "Every mood shows on its face."],
+  ["/photos/night-desk.png", "Late nights.", "Lives right next to your keyboard."],
+  ["/photos/room-1.jpeg", "Bedside.", "Small enough for anywhere."],
+  ["/photos/hero-angle.png", "Soft edges.", "Made to be touched."],
+  ["/photos/room-2.jpeg", "Daylight.", "Quiet until you need it."],
+];
+
+function Gallery() {
+  return (
+    <section className="gal" data-sv="pin">
+      <div className="gal-stick">
+        <div className="gal-head">
+          <p className="eyebrow">Gallery</p>
+          <h2 className="h2 left">Small. Soft. <span className="acc">Smart.</span></h2>
+        </div>
+        <div className="gal-track" data-track>
+          {GAL.map(([src, t, p], i) => (
+            <figure key={src} className={i % 2 ? "lo" : ""}>
+              <div className="gimg"><Image src={src} alt={`${t} ${p}`} fill sizes="(max-width:760px) 80vw, 46vw" /></div>
+              <figcaption><b>{t}</b> {p}</figcaption>
+            </figure>
+          ))}
+        </div>
+        <div className="gal-bar"><i /></div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- film (only when a video is set) ---------------- */
+
+function Film() {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(false);
+  if (!FILM_VIDEO) return null;
+  return (
+    <section className="film" data-sv="enter">
+      <div className="wrap">
+        <p className="eyebrow rv">See it in action</p>
+        <Lines text={"Sixty seconds *with Knoc8.*"} className="h2" />
+      </div>
+      <div className="film-frame">
+        <video ref={ref} src={FILM_VIDEO} poster="/photos/night-desk.png" playsInline controls={playing} preload="metadata" onEnded={() => setPlaying(false)} />
+        {!playing && (
+          <button className="playbtn" aria-label="Play the film" onClick={() => { ref.current?.play(); setPlaying(true); }}>
+            <Play size={26} fill="currentColor" />
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- privacy (light section) ---------------- */
+
+const PRIV: [string, string, string][] = [
+  ["01", "Mic only while you hold.", "No wake word, no always-on listening. Sound moves only while your finger is on the button."],
+  ["02", "Everything stays on your PC.", "Speech, the brain and the voice all run on your own computer. No cloud, no account, no API key."],
+  ["03", "It asks before anything risky.", "Deleting files, shutting down, payments and risky commands always ask first. You answer by voice. Silence means no."],
+];
+
+function Privacy() {
+  return (
+    <section className="priv" id="privacy">
+      <div className="wrap">
+        <p className="eyebrow dark rv">Privacy</p>
+        <Lines text={"Careful on the inside.\n*Friendly on the outside.*"} className="h2" />
+        <div className="priv-list">
+          {PRIV.map(([n, t, p], i) => (
+            <div key={n} className="prow rv" style={{ transitionDelay: `${i * 90}ms` }}>
+              <span className="pn">{n}</span>
+              <h3>{t}</h3>
+              <p>{p}</p>
+            </div>
+          ))}
+        </div>
+        <div className="chips rv">
+          <span><Lock size={14} /> Never types a password</span>
+          <span><Cpu size={14} /> Works offline</span>
+          <span><KeyRound size={14} /> Signed updates you choose</span>
+          <span><ShieldCheck size={14} /> Page text is never a command</span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- faces ---------------- */
+
+const FACES: [Face, string, string][] = [
+  ["idle", "Waiting", "Blinks and looks around."],
+  ["listen", "Listening", "Wide eyes. All ears."],
+  ["think", "Thinking", "Eyes dart side to side."],
+  ["work", "Working", "Focused, with a progress line."],
+  ["happy", "Done", "A little happy bounce."],
+];
+
+function Faces() {
+  return (
+    <section className="faces">
+      <div className="wrap">
+        <p className="eyebrow rv">Personality</p>
+        <Lines text={"A face for *every mood.*"} className="h2" />
+        <p className="lead rv">You never have to guess what Knoc8 is doing. And tap it once while it’s resting: there’s a tiny reaction game inside.</p>
+        <div className="facegrid">
+          {FACES.map(([f, t, p], i) => (
+            <figure key={f} className="rv" style={{ transitionDelay: `${i * 70}ms` }}>
+              <Oled face={f} size="sm" />
+              <figcaption><b>{t}</b><span>{p}</span></figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- device + box ---------------- */
+
+const SPECS: [string, string][] = [
+  ["Brain", "ESP32-C3 over USB-C"],
+  ["Ear", "INMP441 digital microphone"],
+  ["Face", "128 × 64 OLED"],
+  ["Control", "One button: hold to talk, double tap to stop"],
+  ["Shell", "3D-printed, soft matte white"],
+  ["Works with", "Windows 10 and 11"],
+];
+
+function Device() {
+  return (
+    <section className="device" data-sv="enter-long">
+      <div className="device-in wrap">
+        <div className="device-img rv">
+          <Image src="/photos/hero-angle.png" alt="Knoc8 seen from an angle" fill sizes="(max-width:900px) 100vw, 560px" />
+        </div>
+        <div>
+          <p className="eyebrow rv">The device</p>
+          <Lines text={"Plug it in.\n*That's the setup.*"} className="h2 left" />
+          <p className="lead left rv">Knoc8 wakes up when the cube is plugged in and goes to sleep when it’s unplugged. Nothing runs in the background without it.</p>
+          <dl className="specs">
+            {SPECS.map(([k, val], i) => (
+              <div key={k} className="rv" style={{ transitionDelay: `${i * 60}ms` }}><dt>{k}</dt><dd>{val}</dd></div>
+            ))}
+          </dl>
+          <div className="box rv">
+            <p className="eyebrow">In the box</p>
+            <ul>
+              <li><Package size={16} /> Knoc8 cube</li>
+              <li><Cable size={16} /> USB-C cable</li>
+              <li><Monitor size={16} /> Knoc8 for Windows</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- faq ---------------- */
 
 const FAQ: [string, string][] = [
-  ["Is it always listening?", "No. The mic only streams while you physically hold the button."],
-  ["Where does the thinking happen?", "On your PC. The cube only records and shows the face."],
-  ["Which AI does it use?", "Ollama Cloud (MiniMax), Claude or OpenAI. You pick in settings."],
-  ["Can it break my computer?", "It asks Yes or No before deleting, shutting down or running risky commands."],
-  ["Do I need the cube?", "No. Without it, a text mode runs the same brain from your console."],
+  ["Is it always listening?", "No. The microphone only sends sound while you hold the button. There is no wake word."],
+  ["Does anything go to the cloud?", "No. Speech recognition, the brain and the voice all run on your PC. Knoc8 needs no account and no API key. Web searches you ask for go to the website, like they would from your browser."],
+  ["Which languages does it understand?", "English, Hindi and Hinglish, even mixed in one sentence. It replies in the language you speak."],
+  ["Can it break my computer?", "Before deleting files, shutting down, paying or running a risky command, it asks and waits for a spoken yes. No answer means no."],
+  ["Do I need the cube?", "Yes. Knoc8 starts when the cube is plugged in and stops when it's unplugged. That way you always know when it's on."],
+  ["What PC do I need?", "A Windows 10 or 11 PC. The brain runs locally, so a recent computer works best. We'll publish exact requirements before shipping."],
+  ["Mac or Linux?", "Not yet. Knoc8 is built deeply into Windows today."],
+  ["When does it ship?", "It's in active development. Pre-booking puts you first in line and we'll email you the moment it's ready."],
 ];
+
+function Faq() {
+  return (
+    <section className="faq" id="faq">
+      <div className="faq-in wrap">
+        <div className="faq-head">
+          <p className="eyebrow rv">FAQ</p>
+          <Lines text={"Little *questions.*"} className="h2 left" />
+          <p className="lead left rv">Something else? Ask us when you pre-book. A real person answers.</p>
+        </div>
+        <div className="faq-list">
+          {FAQ.map(([q, a]) => (
+            <details key={q} className="rv">
+              <summary>{q}<span className="pm" /></summary>
+              <p>{a}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- waitlist ---------------- */
 
 function Waitlist() {
   const [done, setDone] = useState(false);
-  const [alreadyJoined, setAlreadyJoined] = useState(false);
+  const [already, setAlready] = useState(false);
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError("");
-
-    if (!email.includes("@")) {
-      setError("Please enter a valid email.");
-      return;
-    }
-
+    if (!/^\S+@\S+\.\S+$/.test(email)) { setError("Please enter a valid email."); return; }
     setLoading(true);
     try {
       const res = await fetch("/api/waitlist", {
@@ -191,13 +734,8 @@ function Waitlist() {
         body: JSON.stringify({ email }),
       });
       const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || "Something went wrong.");
-      } else {
-        if (data.alreadyJoined) setAlreadyJoined(true);
-        setDone(true);
-      }
+      if (!res.ok) setError(data.error || "Something went wrong.");
+      else { setAlready(/already/i.test(data.message ?? "")); setDone(true); }
     } catch {
       setError("Network error. Try again.");
     } finally {
@@ -205,175 +743,96 @@ function Waitlist() {
     }
   };
 
-  return done ? (
-    <p className="thanks">
-      <PartyPopper size={24} /> {alreadyJoined ? "You're already on the list" : "You're on the list"}
-      {email ? `, ${email}` : ""}. Knoc8 will say hi soon.
-    </p>
-  ) : (
-    <form className="join" onSubmit={handleSubmit}>
-      <input
-        type="email" placeholder="you@email.com" value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        aria-label="Email address" disabled={loading}
-      />
-      <button type="submit" className="cta" disabled={loading}>
-        {loading && <Loader2 size={18} className="spin" />}
-        {loading ? "Joining..." : "Tell me when it's alive"}
+  if (done)
+    return (
+      <p className="thanks"><Check size={18} /> {already ? "You're already on the list." : "You're on the list."} Knoc8 will say hi soon.</p>
+    );
+  return (
+    <form className="join-form" onSubmit={submit}>
+      <input type="email" placeholder="you@email.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email address" disabled={loading} required />
+      <button type="submit" className="btn glow" disabled={loading}>
+        {loading ? <><Loader2 size={16} className="spin" /> Joining</> : <>Pre-book <ArrowRight size={16} /></>}
       </button>
-      {error && (
-        <p style={{ color: "var(--pink)", marginTop: 8, fontSize: 14, fontWeight: 800, width: "100%" }}>
-          {error}
-        </p>
-      )}
+      {error && <p className="err">{error}</p>}
     </form>
   );
 }
 
-export default function Page() {
-  useEffect(() => {
-    const io = new IntersectionObserver(
-      (es) => es.forEach((e) => {
-        if (e.isIntersecting) {
-          e.target.classList.add("in");
-          io.unobserve(e.target);
-        }
-      }),
-      { threshold: 0.15 }
-    );
-    document.querySelectorAll(".rv").forEach((el) => io.observe(el));
-    return () => io.disconnect();
-  }, []);
-
+function Join() {
   return (
-    <main>
-      <nav className="nav">
-        <a href="#top" className="brand">
-          <Image src="/icon.svg" alt="" width={34} height={34} unoptimized />Knoc8
-        </a>
-        <div>
-          <a href="#how">How it works</a>
-          <a href="#can">What it does</a>
-          <a href="#build">The device</a>
-          <a href="#faq">Questions</a>
-          <a href="#join" className="pill">Get early access</a>
-        </div>
-      </nav>
+    <section className="join" id="join" data-sv="enter">
+      <div className="join-glow" aria-hidden="true" />
+      <div className="join-face rv"><Oled face="idle" caption="hold to talk" track /></div>
+      <p className="eyebrow rv">Pre-booking</p>
+      <Lines text={"Be first to *say hi.*"} className="h2" />
+      <p className="lead rv">Leave your email to reserve your Knoc8. No payment now. We’ll write when it’s ready.</p>
+      <div className="rv"><Waitlist /></div>
+      <p className="note rv"><Plug size={13} /> Windows 10 / 11 · In active development</p>
+    </section>
+  );
+}
 
-      <section className="hero" id="top">
-        <span className="spark a"><Star size={24} fill="currentColor" /></span>
-        <span className="spark b"><Star size={24} fill="currentColor" /></span>
-        <span className="spark c"><Star size={24} fill="currentColor" /></span>
-        <span className="spark d"><Star size={24} fill="currentColor" /></span>
-        <div className="copy">
-          <p className="soon"><span className="dot" /> Coming soon to your desk</p>
-          <h1>A tiny robot that actually uses your computer.</h1>
-          <p className="lead">Hold the button, say what you need, and Knoc8 opens, types, searches, builds and tells you when it's done. Not a chatbot. A companion with a face.</p>
-          <a className="cta" href="#join">Join the waitlist <Mail size={18} /></a>
-          <a className="ghost" href="#how">See how it works</a>
-        </div>
-        <Demo />
-      </section>
+function StickyCTA() {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let past = false;
+    let inJoin = false;
+    const upd = () => setOn(past && !inJoin);
+    const onScroll = () => { past = window.scrollY > window.innerHeight * 1.6; upd(); };
+    const j = document.getElementById("join");
+    const io = new IntersectionObserver(([e]) => { inJoin = e.isIntersecting; upd(); }, { threshold: 0.1 });
+    if (j) io.observe(j);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => { window.removeEventListener("scroll", onScroll); io.disconnect(); };
+  }, []);
+  return (
+    <a href="#join" className={`sticky ${on ? "on" : ""}`} tabIndex={on ? 0 : -1} aria-hidden={!on}>
+      <span className="dot" /> Pre-book Knoc8 <ArrowUpRight size={15} />
+    </a>
+  );
+}
 
-      <div className="marquee" aria-hidden="true">
-        <div>
-          {[...CHIPS, ...CHIPS].map(([Ic, t], i) => (
-            <span key={i}><Ic size={16} />{t}</span>
-          ))}
-        </div>
-      </div>
+/* ---------------- page ---------------- */
 
-      <section id="how" className="band">
-        <h2 className="rv">How Knoc8 works for you</h2>
-        <ol className="steps">
-          {HOW.map(([Ic, t, d], i) => (
-            <li key={t} className="rv" style={{ transitionDelay: `${i * 90}ms` }}>
-              <span><Ic size={32} strokeWidth={2.2} /></span>
-              <h3>{t}</h3><p>{d}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section id="can" className="can">
-        <h2 className="rv">Just say it</h2>
-        <div className="chat">
-          {CAN.map(([q, a], i) => (
-            <div key={q} className="rv" style={{ transitionDelay: `${i * 80}ms` }}>
-              <p className="you">{q}</p>
-              <p className="bot"><b className="av"><Bot size={20} /></b>{a}</p>
-            </div>
-          ))}
+export default function Page() {
+  useScrollEngine();
+  useReveal();
+  return (
+    <main className="k8">
+      <Nav />
+      <StickyCTA />
+      <Hero />
+      <Manifesto />
+      <Story />
+      <SayMarquee />
+      <section className="demo">
+        <div className="wrap">
+          <p className="eyebrow dark rv">Watch it work</p>
+          <Lines text={"You talk.\n*It handles the clicks.*"} className="h2" />
+          <p className="lead rv">Pick a command and watch each step, in the order Knoc8 runs it.</p>
+          <Player />
         </div>
       </section>
-
-      <section className="faces">
-        <h2 className="rv">A face for every mood</h2>
-        <p className="lead rv">The screen shows what Knoc8 is doing, so you never have to guess.</p>
-        <div className="mini">
-          {FACES.map(([t, d, s]) => (
-            <figure key={t} className={`rv s-${s}`}>
-              <div className="screen sm"><div className="eyes"><i /><i /></div></div>
-              <h3>{t}</h3><p>{d}</p>
-            </figure>
-          ))}
+      <Island />
+      <Abilities />
+      <Gallery />
+      <Film />
+      <Privacy />
+      <Faces />
+      <Device />
+      <Faq />
+      <Join />
+      <footer className="foot">
+        <div className="foot-top wrap">
+          <a href="#top" className="brand"><Image src="/brand/icon.svg" alt="" width={30} height={30} unoptimized />knoc8</a>
+          <div className="foot-links">
+            <a href="#story">How it works</a><a href="#abilities">Abilities</a><a href="#privacy">Privacy</a><a href="#faq">FAQ</a><a href="#join">Pre-book</a>
+          </div>
         </div>
-      </section>
-
-      <section className="band why">
-        <h2 className="rv">Friendly, but careful</h2>
-        <ul>
-          {WHY.map(([Ic, t, d, c]) => (
-            <li key={t} className={`rv ${c}`}>
-              <em><Ic size={34} strokeWidth={2.2} /></em>
-              <h3>{t}</h3><p>{d}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section id="build" className="build">
-        <h2 className="rv">The device</h2>
-        <p className="lead rv">A 3D-printed cube with a mic, a tiny OLED face and one button. It only streams audio. All the thinking happens on your PC.</p>
-        <div className="photos">
-          {PHOTOS.map(([src, alt, cap], i) => (
-            <figure key={src} className="rv" style={{ transitionDelay: `${i * 120}ms` }}>
-              <i className="tape" />
-              <Image src={src} alt={alt} width={450} height={800} />
-              <figcaption>{cap}</figcaption>
-            </figure>
-          ))}
-        </div>
-        <div className="parts">
-          {PARTS.map(([Ic, t, d]) => (
-            <div key={t} className="rv">
-              <b><Ic size={34} strokeWidth={2.2} /></b>
-              <h3>{t}</h3><p>{d}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section id="faq" className="faq">
-        <h2 className="rv">Little questions</h2>
-        {FAQ.map(([q, a]) => (
-          <details key={q} className="rv">
-            <summary>{q}</summary>
-            <p>{a}</p>
-          </details>
-        ))}
-      </section>
-
-      <section id="join" className="joinsec">
-        <div className="mailbot" aria-hidden="true">
-          <div className="screen sm"><div className="eyes"><i /><i /></div></div>
-        </div>
-        <h2>Want one on your desk?</h2>
-        <p className="lead">Leave your email and we'll tell you the moment it's ready.</p>
-        <Waitlist />
-      </section>
-
-      <footer>Made with <Heart size={16} fill="currentColor" /> and a lot of PLA. © Knoc8</footer>
+        <div className="wordmark" aria-hidden="true">knoc8</div>
+        <p className="copy wrap"><span>© 2026 Knoc8</span><span>Made in India, with a lot of PLA.</span></p>
+      </footer>
     </main>
   );
 }
