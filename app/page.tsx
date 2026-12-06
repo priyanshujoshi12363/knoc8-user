@@ -98,9 +98,30 @@ function useVideos() {
       const h = vv.clientHeight;
       if (!w || !h) return;
       const ratio = vv.videoWidth && vv.videoHeight ? vv.videoWidth / vv.videoHeight : 16 / 9;
+      // A video on black (data-fit="contain-wide") on a screen wider than the video:
+      // show the whole frame, no zoom, and slide it so the cube is in the middle.
+      if (vv.dataset.fit === "contain-wide" && w / h > ratio) {
+        const vw = h * ratio;
+        vv.style.objectFit = "contain";
+        vv.style.objectPosition = "50% 50%";
+        vv.style.transform = `translateX(${(-(cx - 0.5) * vw).toFixed(1)}px)`;
+        return;
+      }
+      vv.style.objectFit = "";
       const shown = Math.max(w, h * ratio); // width of the video once it covers the box
-      const pos = shown > w + 1 ? Math.min(1, Math.max(0, (cx * shown - w / 2) / (shown - w))) : 0.5;
-      vv.style.objectPosition = `${(pos * 100).toFixed(1)}% 50%`;
+      // Width the video needs so the cube can sit in the middle with no empty edge.
+      const need = w / (2 * Math.max(0.05, Math.min(cx, 1 - cx)));
+      if (shown >= need || vv.dataset.pan === "crop") {
+        // Enough video to the sides: slide the crop (phones, tablets).
+        const pos = shown > w + 1 ? Math.min(1, Math.max(0, (cx * shown - w / 2) / (shown - w))) : 0.5;
+        vv.style.objectPosition = `${(pos * 100).toFixed(1)}% 50%`;
+        vv.style.transform = "";
+      } else {
+        // Wide screens: zoom in just enough, then shift the cube to the middle.
+        const k = need / shown;
+        vv.style.objectPosition = "50% 50%";
+        vv.style.transform = `translateX(${(-(cx - 0.5) * shown * k).toFixed(1)}px) scale(${k.toFixed(3)})`;
+      }
     };
     const all = () => vids.forEach(focus);
     const small = window.innerWidth < 900;
@@ -129,7 +150,7 @@ function useVideos() {
 /* ---------------- intro: the cube wakes up, then the site starts ---------------- */
 
 const INTRO_VIDEO = "/video/intro.mp4";
-const INTRO_MS = 3000; // how long the video shows once it is playing
+const INTRO_MS = 3000; // length of the intro video (it plays to its end)
 
 function Intro({ onDone }: { onDone: () => void }) {
   const [out, setOut] = useState(false);
@@ -161,19 +182,17 @@ function Intro({ onDone }: { onDone: () => void }) {
     }
     root.style.overflow = "hidden";
     window.scrollTo(0, 0);
-    // Count INTRO_MS from when the video really plays. It can start before React
-    // is ready (autoplay from the page HTML), so check both ways.
-    let t3 = 0;
+    // The intro ends when the video has played to its last frame.
     const vv = vid.current;
-    const begin = () => { if (!t3) t3 = window.setTimeout(() => leave.current(), INTRO_MS - (vv ? vv.currentTime * 1000 : 0)); };
-    if (vv && !vv.paused && vv.currentTime > 0) begin();
-    else vv?.addEventListener("playing", begin, { once: true });
-    t1 = window.setTimeout(() => leave.current(), INTRO_MS + 2500); // video never started
-    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); vv?.removeEventListener("playing", begin); root.style.overflow = ""; };
+    const end = () => leave.current();
+    if (vv?.ended) end();
+    else vv?.addEventListener("ended", end, { once: true });
+    t1 = window.setTimeout(end, INTRO_MS + 3000); // the video never started or stalled
+    return () => { clearTimeout(t1); clearTimeout(t2); vv?.removeEventListener("ended", end); root.style.overflow = ""; };
   }, [onDone]);
   return (
     <div className={`intro ${out ? "out" : ""}`} onClick={() => leave.current()} aria-hidden="true">
-      <video ref={vid} src={INTRO_VIDEO} poster="/video/intro-poster.jpg" muted playsInline autoPlay preload="auto" data-cx="0.55" />
+      <video ref={vid} src={INTRO_VIDEO} poster="/video/intro-poster.jpg" muted playsInline autoPlay preload="auto" />
       <div className="intro-shade" />
       <div className="intro-brand">
         <Image src="/brand/icon.svg" alt="" width={40} height={40} unoptimized />
@@ -324,7 +343,7 @@ function Hero() {
       <div className="hero-stick">
         <div className="hero-media">
           {HERO_VIDEO ? (
-            <video src={HERO_VIDEO} poster="/video/hero-poster.jpg" autoPlay muted loop playsInline preload="auto" data-cx="0.56" />
+            <video src={HERO_VIDEO} poster="/video/hero-poster.jpg" autoPlay muted loop playsInline preload="auto" data-cx="0.57" data-fit="contain-wide" />
           ) : (
             <Image quality={90} src="/photos/hero-front.png" alt="Knoc8, a small white cube with glowing teal pixel eyes" fill preload sizes="(max-aspect-ratio: 16/9) 180vw, 100vw" />
           )}
@@ -451,7 +470,7 @@ function Story() {
       {STORY_VIDEO && (
         <div className="story-video" aria-hidden="true">
           <video
-            ref={vid} data-src={STORY_VIDEO} data-cx="0.27" poster="/video/how-it-works-poster.jpg" muted playsInline preload="auto"
+            ref={vid} data-src={STORY_VIDEO} data-cx="0.27" data-pan="crop" poster="/video/how-it-works-poster.jpg" muted playsInline preload="auto"
             onLoadedMetadata={(e) => { const v = e.currentTarget; v.play().then(() => v.pause()).catch(() => {}); }}
           />
           <div className="story-shade" />
