@@ -14,8 +14,10 @@ import "./k8.css";
    Empty = the photo is used instead, so the page never breaks.
 ------------------------------------------------------------------- */
 const HERO_VIDEO = ""; // e.g. "/video/hero.mp4"   (loops behind the hero, no sound)
-const FILM_VIDEO = ""; // e.g. "/video/film.mp4"   (the "See it in action" film, with sound)
-const STORY_VIDEO = ""; // e.g. "/video/how-it-works.mp4" (scrubbed by scroll in "How it works", no sound)
+const FILM_VIDEO = "/video/demo.mp4"; // the real demo, "See it in action", with sound
+const STORY_VIDEO = "/video/how-it-works.mp4"; // scrubbed by scroll in "How it works", no sound
+// Where each of the 4 steps sits in STORY_VIDEO, in seconds: press, think, work, happy.
+const STORY_CUTS = [0, 3.6, 7.0, 9.0];
 
 type Face = "idle" | "listen" | "think" | "work" | "happy";
 const v = (o: Record<string, string | number>) => o as CSSProperties;
@@ -215,7 +217,7 @@ function Hero() {
           {HERO_VIDEO ? (
             <video src={HERO_VIDEO} poster="/photos/hero-front.png" autoPlay muted loop playsInline />
           ) : (
-            <Image src="/photos/hero-front.png" alt="Knoc8, a small white cube with glowing teal pixel eyes" fill preload sizes="100vw" />
+            <Image quality={90} src="/photos/hero-front.png" alt="Knoc8, a small white cube with glowing teal pixel eyes" fill preload sizes="100vw" />
           )}
         </div>
         <div className="hero-glow" aria-hidden="true" />
@@ -288,7 +290,13 @@ function Story() {
       if (!v || !v.duration) return;
       cur += (target - cur) * 0.14;
       if (Math.abs(target - cur) < 0.0005) cur = target;
-      v.currentTime = cur * (v.duration - 0.05);
+      // Each quarter of the scroll plays its own part of the video (STORY_CUTS).
+      const end = v.duration - 0.05;
+      const q = Math.min(STORY_CUTS.length - 1, Math.floor(cur * STORY_CUTS.length));
+      const from = STORY_CUTS[q];
+      const to = q + 1 < STORY_CUTS.length ? STORY_CUTS[q + 1] : end;
+      const local = cur * STORY_CUTS.length - q;
+      v.currentTime = Math.min(end, from + (to - from) * local);
       if (cur !== target) loop = requestAnimationFrame(ease);
     };
     const f = () => {
@@ -319,7 +327,7 @@ function Story() {
       {STORY_VIDEO && (
         <div className="story-video" aria-hidden="true">
           <video
-            ref={vid} src={STORY_VIDEO} poster="/photos/hand-press.png" muted playsInline preload="auto"
+            ref={vid} src={STORY_VIDEO} poster="/video/how-it-works-poster.jpg" muted playsInline preload="auto"
             onLoadedMetadata={(e) => { const v = e.currentTarget; v.play().then(() => v.pause()).catch(() => {}); }}
           />
           <div className="story-shade" />
@@ -454,7 +462,7 @@ function Island() {
       </div>
       <div className="island-frame">
         <div className="shot">
-          <Image src="/photos/desktop-ui.jpeg" alt="The Knoc8 island at the top of a Windows desktop, showing Listening and home cards" fill sizes="(max-width:1100px) 100vw, 1100px" />
+          <Image quality={90} src="/photos/desktop-ui.jpeg" alt="The Knoc8 island at the top of a Windows desktop, showing Listening and home cards" fill sizes="(max-width:1100px) 100vw, 1100px" />
         </div>
       </div>
       <div className="island-notes wrap">
@@ -522,9 +530,8 @@ const GAL: [string, string, string][] = [
   ["/photos/hand-press.png", "One button.", "That's the whole interface."],
   ["/photos/macro-eyes.png", "Pixel eyes.", "Every mood shows on its face."],
   ["/photos/night-desk.png", "Late nights.", "Lives right next to your keyboard."],
-  ["/photos/room-1.jpeg", "Bedside.", "Small enough for anywhere."],
   ["/photos/hero-angle.png", "Soft edges.", "Made to be touched."],
-  ["/photos/room-2.jpeg", "Daylight.", "Quiet until you need it."],
+  ["/photos/hero-front.png", "Hold to talk.", "Quiet until you need it."],
 ];
 
 function Gallery() {
@@ -538,7 +545,7 @@ function Gallery() {
         <div className="gal-track" data-track>
           {GAL.map(([src, t, p], i) => (
             <figure key={src} className={i % 2 ? "lo" : ""}>
-              <div className="gimg"><Image src={src} alt={`${t} ${p}`} fill sizes="(max-width:760px) 80vw, 46vw" /></div>
+              <div className="gimg"><Image quality={90} src={src} alt={`${t} ${p}`} fill sizes="(max-width:760px) 80vw, 46vw" /></div>
               <figcaption><b>{t}</b> {p}</figcaption>
             </figure>
           ))}
@@ -559,10 +566,11 @@ function Film() {
     <section className="film" data-sv="enter">
       <div className="wrap">
         <p className="eyebrow rv">See it in action</p>
-        <Lines text={"Sixty seconds *with Knoc8.*"} className="h2" />
+        <Lines text={"A real Knoc8, *on a real PC.*"} className="h2" />
+        <p className="lead rv">Filmed on our desk. Hold the button, ask, and watch it open YouTube, search Google and ask an AI.</p>
       </div>
       <div className="film-frame">
-        <video ref={ref} src={FILM_VIDEO} poster="/photos/night-desk.png" playsInline controls={playing} preload="metadata" onEnded={() => setPlaying(false)} />
+        <video ref={ref} src={FILM_VIDEO} poster="/video/demo-poster.jpg" playsInline controls={playing} preload="metadata" onEnded={() => setPlaying(false)} />
         {!playing && (
           <button className="playbtn" aria-label="Play the film" onClick={() => { ref.current?.play(); setPlaying(true); }}>
             <Play size={26} fill="currentColor" />
@@ -653,7 +661,7 @@ function Device() {
     <section className="device" data-sv="enter-long">
       <div className="device-in wrap">
         <div className="device-img rv">
-          <Image src="/photos/hero-angle.png" alt="Knoc8 seen from an angle" fill sizes="(max-width:900px) 100vw, 560px" />
+          <Image quality={90} src="/photos/hero-angle.png" alt="Knoc8 seen from an angle" fill sizes="(max-width:900px) 100vw, 560px" />
         </div>
         <div>
           <p className="eyebrow rv">The device</p>
