@@ -21,10 +21,12 @@ export async function GET() {
       waitlist_users: count || 0,
       timestamp: new Date().toISOString(),
     });
-  } catch (err: any) {
+  } catch (err) {
+    // Log it, but never send Supabase's raw error (it can be an HTML page).
+    console.error(`cron: ping failed ${err instanceof Error ? err.message.slice(0, 120) : ""}`);
     return NextResponse.json(
-      { status: "error", message: err.message },
-      { status: 500 }
+      { status: "error", message: "Database did not answer" },
+      { status: 503 }
     );
   }
 }
