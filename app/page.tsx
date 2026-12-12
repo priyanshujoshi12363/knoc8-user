@@ -893,11 +893,14 @@ function Waitlist() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
-      const data = await res.json();
-      if (!res.ok) setError(data.error || "Something went wrong.");
-      else { setAlready(/already/i.test(data.message ?? "")); setDone(true); }
+      // Only ever show our own short messages, never what a server sent back
+      // (a failing host or database can answer with a whole HTML page).
+      const data = await res.json().catch(() => null);
+      if (res.ok) { setAlready(/already/i.test(data?.message ?? "")); setDone(true); }
+      else if (res.status === 400) setError("Please enter a valid email.");
+      else setError("We couldn't save your email just now. Please try again in a minute.");
     } catch {
-      setError("Network error. Try again.");
+      setError("No connection. Check your internet and try again.");
     } finally {
       setLoading(false);
     }
